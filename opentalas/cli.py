@@ -1,0 +1,128 @@
+"""opentalas command line."""
+from __future__ import annotations
+import argparse
+import json
+import sys
+from pathlib import Path
+import numpy as np
+
+
+def compile_model(model, fmt, out, calib=None, F=16, n_vectors=256):
+    """Compile an MLP (opentalas.ir.MLP or path) to Verilog in `out`. Returns the HWModel."""
+    from .frontend import load_model, load_calib
+    from .golden import build_hw
+    from .rtl import write_design
+    if isinstance(model, (str, Path)):
+        path = Path(model)
+        m = load_model(path)
+        if calib is None and path.suffix == ".npz" and "calib" in np.load(path).files:
+            calib = np.load(path)["calib"]
+    else:
+        m = model
+    if isinstance(calib, (str, Path)):
+        calib = load_calib(calib)
+    if calib is None:
+        print("warning: no calibration data given; using synthetic N(0,1) inputs", file=sys.stderr)
+        calib = np.random.default_rng(0).normal(size=(512, m.in_dim))
+    hw = build_hw(m, fmt, calib, F=F)
+    write_design(hw, out, test_X=calib, n_vectors=n_vectors)
+    return hw
+
+
+def cmd_estimate(a):
+    from .frontend import load_hf_config
+    from .estimate import estimate, format_table
+    spec = load_hf_config(a.config)
+    tpp = a.tpp
+    try:
+        tpp = float(tpp)
+    except ValueError:
+        pass
+    fmt = a.format
+    try:
+        fmt = float(fmt)
+    except ValueError:
+        pass
+    rows = estimate(spec, fmt, a.nodes, a.context, a.volume, a.max_die, tpp, a.kv_bits,
+                    tokens_per_s=a.tps, custom_mask_fraction=a.custom_mask_frac)
+    print(format_table(rows, spec, a.format, a.context, a.volume, a.max_die))
+    if a.partition:
+        for r in rows:
+            if r["node"] in a.partition.split(","):
+                print(f"\nPartition at {r['node']}:")
+                for d in r["dies"]:
+                    names = [n for n, _ in d.items]
+                    print(f"  die {d.index}: {d.area:7.1f} mm2  {names[0]} .. {names[-1]} ({len(names)} stages)")
+
+
+def cmd_compile(a):
+    hw = compile_model(a.model, a.format, a.out, a.calib, a.F)
+    man = json.loads((Path(a.out) / "manifest.json").read_text())
+    print(f"compiled {a.model} -> {a.out}/design.v  ({man['total_nonzero']}/{man['total_params']} nonzero weights, "
+          f"{len(hw.layers)} layers)")
+
+
+def cmd_sim(a):
+    from .sim import run_sim
+    r = run_sim(a.dir, rebuild=not a.no_build)
+    print(f"RTL vs golden: {r['match']}/{r['n']} vectors bit-exact")
+    return 0 if r["bit_exact"] else 1
+
+
+def cmd_synth(a):
+    from .synth import synthesize, format_report
+    print(format_report(synthesize(a.dir), a.dir))
+
+
+def cmd_demo(a):
+    import importlib.util
+    f = Path(__file__).resolve().parent.parent / "examples" / "digits_demo.py"
+    if not f.exists():
+        print("examples/digits_demo.py not found (install in editable mode from the repo)", file=sys.stderr)
+        return 2
+    spec = importlib.util.spec_from_file_location("digits_demo", f)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.main(a.out)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="opentalas", description="Compile NNs to hardwired-weight Verilog; estimate chip cost.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("estimate", help="area/cost estimate for an HF-style config")
+    e.add_argument("--config", required=True)
+    e.add_argument("--format", default="nvfp4", help="mxfp4|nvfp4|int4|<bits>")
+    e.add_argument("--nodes", default="all")
+    e.add_argument("--context", type=int, default=8192)
+    e.add_argument("--volume", type=int, default=100000)
+    e.add_argument("--max-die", type=float, default=400.0)
+    e.add_argument("--tpp", default="taalas-anchor", help="taalas-anchor|measured|<transistors per param>")
+    e.add_argument("--kv-bits", type=int, default=16)
+    e.add_argument("--tps", type=float, default=100.0, help="target tokens/s (power, die-to-die bandwidth)")
+    e.add_argument("--custom-mask-frac", type=float, default=1.0,
+                   help="fraction of a full mask set re-spun for each extra die design (1.0 = full set)")
+    e.add_argument("--partition", default="", help="comma list of nodes to print the die partition for")
+    e.set_defaults(fn=cmd_estimate)
+    c = sub.add_parser("compile", help="compile a model file to Verilog")
+    c.add_argument("--model", required=True)
+    c.add_argument("--format", default="mxfp4", choices=["mxfp4", "nvfp4", "int4"])
+    c.add_argument("--out", required=True)
+    c.add_argument("--calib", default=None)
+    c.add_argument("--F", type=int, default=16)
+    c.set_defaults(fn=cmd_compile)
+    s = sub.add_parser("sim", help="CXXRTL simulate build dir and compare with golden")
+    s.add_argument("dir")
+    s.add_argument("--no-build", action="store_true")
+    s.set_defaults(fn=cmd_sim)
+    y = sub.add_parser("synth", help="Yosys synthesis of build dir")
+    y.add_argument("dir")
+    y.set_defaults(fn=cmd_synth)
+    d = sub.add_parser("demo", help="end-to-end digits demo")
+    d.add_argument("--out", default="build/digits")
+    d.set_defaults(fn=cmd_demo)
+    a = p.parse_args(argv)
+    return a.fn(a) or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
