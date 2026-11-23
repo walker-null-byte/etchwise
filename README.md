@@ -79,6 +79,26 @@ designs (`--custom-mask-frac` models only re-spinning metal layers for extra die
 count then binary-search balancing); stages larger than a die are tensor-sliced. Tied embeddings are stored once, in the
 `embed+head` stage. Node numbers live in `nodes.py` (every number is a labelled rough estimate).
 
+## Stream-ROM architecture (research, `opentalas/arch/`)
+
+An alternative to the unrolled design: weights live in mask ROM (1 transistor site per stored bit, or a
+"one-hot" cell storing b bits per transistor) and are streamed out once per token, in a fixed order, through
+small compute lanes. The fixed order allows entropy-coded (variable-length) weights. Pieces:
+
+* `arch/lanes.py`: Verilog generators + bit-exact Python models for NVFP4, ECSQ (canonical-Huffman decoder + int
+  MAC), fixed-length int MAC and 2-D VQ LUT lanes; CXXRTL simulation (`tests/test_arch_lanes.py`) and Yosys synthesis
+  (`research/hw/run_lanes.py` -> `research/hw/lane_synth.json`).
+* `arch/rom.py`: ROM cell area per node/corner (cpp x metal-pitch scaling, calibrated on Ankhdjet/BitROM).
+* `arch/stream_rom.py`: chip model (ROM + KV SRAM or LPDDR + lanes + attention + misc) feeding the same die/yield/cost code.
+
+```bash
+.venv/bin/opentalas estimate --config examples/configs/llama-3.1-8b.json --nodes N6,28nm --arch stream-rom \
+    --bpw 2.5 --tps 150 --kv lpddr --kv-bits 8 --context 4096 [--cell binary|onehot --cell-bits 3] [--corner opt|central|pess]
+```
+
+Findings, assumptions and uncertainty bounds are in `research/hw/REPORT.md`. Headline: at consumer speeds compute is
+negligible and area is ROM bits x ROM cell area, so bits/weight and the (poorly known, +-2.5x) ROM cell area decide everything.
+
 ## Limitations
 
 * Only MLPs (Linear+ReLU) compile to RTL; no conv/attention/LayerNorm/softmax hardware, no LLM RTL.

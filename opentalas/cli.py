@@ -43,9 +43,19 @@ def cmd_estimate(a):
         fmt = float(fmt)
     except ValueError:
         pass
-    rows = estimate(spec, fmt, a.nodes, a.context, a.volume, a.max_die, tpp, a.kv_bits,
-                    tokens_per_s=a.tps, custom_mask_fraction=a.custom_mask_frac)
-    print(format_table(rows, spec, a.format, a.context, a.volume, a.max_die))
+    if a.arch == "stream-rom":
+        from .estimate import bits_for
+        from .arch.stream_rom import StreamROMConfig, estimate_stream_rom, format_stream_table
+        cfg = StreamROMConfig(bpw=a.bpw if a.bpw is not None else bits_for(fmt), embed_bpw=a.embed_bpw,
+                              tps=a.tps, clock_ghz=a.clock, kv=a.kv, kv_bits=a.kv_bits, ctx=a.context,
+                              embed=a.embed, cell=a.cell, cell_bits=a.cell_bits, corner=a.corner, lane=a.lane,
+                              lpddr_gbps=a.lpddr_gbps)
+        rows = estimate_stream_rom(spec, a.nodes, cfg, a.max_die, a.volume, a.custom_mask_frac)
+        print(format_stream_table(rows, spec, cfg, a.volume, a.max_die))
+    else:
+        rows = estimate(spec, fmt, a.nodes, a.context, a.volume, a.max_die, tpp, a.kv_bits,
+                        tokens_per_s=a.tps, custom_mask_fraction=a.custom_mask_frac)
+        print(format_table(rows, spec, a.format, a.context, a.volume, a.max_die))
     if a.partition:
         for r in rows:
             if r["node"] in a.partition.split(","):
@@ -102,6 +112,19 @@ def main(argv=None):
     e.add_argument("--custom-mask-frac", type=float, default=1.0,
                    help="fraction of a full mask set re-spun for each extra die design (1.0 = full set)")
     e.add_argument("--partition", default="", help="comma list of nodes to print the die partition for")
+    e.add_argument("--arch", default="taalas-anchor", choices=["taalas-anchor", "stream-rom"],
+                   help="taalas-anchor: transistors/param model (default); stream-rom: ROM + lanes + KV model")
+    e.add_argument("--bpw", type=float, default=None, help="stream-rom: bits/weight of block linears (default: --format)")
+    e.add_argument("--embed-bpw", type=float, default=None, help="stream-rom: bits/weight of embeddings/LM head")
+    e.add_argument("--clock", type=float, default=1.0, help="stream-rom: lane clock, GHz")
+    e.add_argument("--kv", default="sram", choices=["sram", "lpddr"], help="stream-rom: KV cache placement")
+    e.add_argument("--lpddr-gbps", type=float, default=68.0, help="stream-rom: LPDDR bandwidth budget per die")
+    e.add_argument("--embed", default="rom", choices=["rom", "external"], help="stream-rom: input embedding placement")
+    e.add_argument("--cell", default="binary", choices=["binary", "onehot"], help="stream-rom: ROM cell")
+    e.add_argument("--cell-bits", type=int, default=3, help="stream-rom: bits per one-hot cell")
+    e.add_argument("--corner", default="central", choices=["opt", "central", "pess"], help="stream-rom: ROM/datapath corner")
+    e.add_argument("--lane", default=None, choices=["nvfp4", "ecsq", "sq", "sq4", "vq4", "vq6", "vq8"],
+                   help="stream-rom: lane type (default nvfp4 if bpw>=4.5 else ecsq)")
     e.set_defaults(fn=cmd_estimate)
     c = sub.add_parser("compile", help="compile a model file to Verilog")
     c.add_argument("--model", required=True)

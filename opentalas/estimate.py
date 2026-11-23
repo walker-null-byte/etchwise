@@ -102,27 +102,44 @@ def estimate(spec: ArchSpec, fmt="nvfp4", nodes=None, ctx=8192, volume=100000, m
     for node in nodes:
         n = NODES[node]
         items, pb = stage_items(spec, bits, t, ctx, kv_bits, node, overhead, embed_on_chip)
-        dies, slices = partition(items, max_die)
-        areas = [d.area for d in dies]
-        total = sum(areas)
-        silicon, yields = 0.0, []
-        for a in areas:
-            y = murphy_yield(a, n["d0"])
-            yields.append(y)
-            silicon += n["wafer"] / (dies_per_wafer(a) * y)
-        pkg = sum(pkg_per_die + pkg_per_mm2 * a for a in areas)
-        nre = n["nre"] * (1 + (len(dies) - 1) * custom_mask_fraction)
+        r = partition_and_cost(spec, items, node, max_die, volume, tokens_per_s, act_bytes,
+                               pkg_per_die, pkg_per_mm2, custom_mask_fraction)
         kv_total = sum(kv_bits_per_layer(spec, i, ctx, kv_bits) for i in range(spec.num_layers))
-        kv_mm2 = kv_total * n["bitcell"] * 1e-6 * SRAM_ARRAY_OVERHEAD * overhead
-        power = tokens_per_s * pb["total"] * n["pj"] * 1e-12
-        links = interdie_bandwidth(spec, dies, slices, tokens_per_s, act_bytes)
-        rows.append(dict(
-            node=node, total_mm2=total, kv_mm2=kv_mm2, n_dies=len(dies), max_die_mm2=max(areas),
-            min_die_mm2=min(areas), yield_min=min(yields), dpw_max=dies_per_wafer(max(areas)),
-            silicon_usd=silicon, package_usd=pkg, nre_usd=nre, unit_usd=silicon + pkg + nre / volume,
-            power_w=power, link_gbps_max=max(links) if links else 0.0, sliced=bool(slices),
-            tpp=t, params=pb["total"], bits=bits, dies=dies))
+        r.update(kv_mm2=kv_total * n["bitcell"] * 1e-6 * SRAM_ARRAY_OVERHEAD * overhead,
+                 power_w=tokens_per_s * pb["total"] * n["pj"] * 1e-12, tpp=t, params=pb["total"], bits=bits)
+        rows.append(r)
     return rows
+
+
+def die_economics(areas, node, volume, pkg_per_die=8.0, pkg_per_mm2=0.03, custom_mask_fraction=1.0) -> dict:
+    """Yield, silicon, packaging, NRE and unit cost for a set of die areas (one of each per unit) at a node."""
+    n = NODES[node]
+    silicon, yields = 0.0, []
+    for a in areas:
+        y = murphy_yield(a, n["d0"])
+        yields.append(y)
+        silicon += n["wafer"] / (dies_per_wafer(a) * y)
+    pkg = sum(pkg_per_die + pkg_per_mm2 * a for a in areas)
+    nre = n["nre"] * (1 + (len(areas) - 1) * custom_mask_fraction)
+    return dict(total_mm2=sum(areas), n_dies=len(areas), max_die_mm2=max(areas), min_die_mm2=min(areas),
+                yield_min=min(yields), dpw_max=dies_per_wafer(max(areas)), silicon_usd=silicon,
+                package_usd=pkg, nre_usd=nre, unit_usd=silicon + pkg + nre / volume)
+
+
+def partition_and_cost(spec, items, node, max_die, volume, tokens_per_s=100.0, act_bytes=2, pkg_per_die=8.0,
+                       pkg_per_mm2=0.03, custom_mask_fraction=1.0, per_die_fixed=0.0) -> dict:
+    """Pipeline-partition ordered stage items [(name, mm2)] into dies of at most max_die (each die also
+    carries `per_die_fixed` mm2, e.g. a compute/IO block) and cost them."""
+    cap = max_die - per_die_fixed
+    if cap <= 0:
+        raise ValueError(f"per-die fixed area {per_die_fixed:.1f} mm2 exceeds max die {max_die:.0f} mm2")
+    dies, slices = partition(items, cap)
+    for d in dies:
+        d.area += per_die_fixed
+    r = die_economics([d.area for d in dies], node, volume, pkg_per_die, pkg_per_mm2, custom_mask_fraction)
+    links = interdie_bandwidth(spec, dies, slices, tokens_per_s, act_bytes)
+    r.update(node=node, link_gbps_max=max(links) if links else 0.0, sliced=bool(slices), dies=dies)
+    return r
 
 
 def format_table(rows, spec, fmt, ctx, volume, max_die) -> str:

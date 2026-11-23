@@ -1,0 +1,1163 @@
+{
+ "meta": {
+  "entropy": 2.97820038699286,
+  "mean_len": 3.058967158509682
+ },
+ "seconds": 41.377212047576904,
+ "results": [
+  {
+   "top": "ot_nvfp4_lane",
+   "info": {
+    "kind": "nvfp4",
+    "W": 1,
+    "acc_w": 44,
+    "share3x": true
+   },
+   "cells": {
+    "$_ANDNOT_": 74,
+    "$_AND_": 194,
+    "$_DFFE_PP_": 60,
+    "$_MUX_": 77,
+    "$_NAND_": 360,
+    "$_NOR_": 5,
+    "$_NOT_": 3,
+    "$_ORNOT_": 12,
+    "$_OR_": 20,
+    "$_XNOR_": 44,
+    "$_XOR_": 180
+   },
+   "gates": 1029,
+   "transistors": 8230,
+   "ff_transistors": 1800,
+   "weights_per_clock": 1,
+   "tr_per_wpc": 8230.0,
+   "booth": false,
+   "name": "nvfp4"
+  },
+  {
+   "top": "ot_nvfp4_lane",
+   "info": {
+    "kind": "nvfp4",
+    "W": 4,
+    "acc_w": 44,
+    "share3x": true
+   },
+   "cells": {
+    "$_ANDNOT_": 95,
+    "$_AND_": 372,
+    "$_DFFE_PP_": 60,
+    "$_MUX_": 78,
+    "$_NAND_": 636,
+    "$_NOR_": 5,
+    "$_NOT_": 3,
+    "$_ORNOT_": 20,
+    "$_OR_": 30,
+    "$_XNOR_": 94,
+    "$_XOR_": 247
+   },
+   "gates": 1640,
+   "transistors": 11818,
+   "ff_transistors": 1800,
+   "weights_per_clock": 4,
+   "tr_per_wpc": 2954.5,
+   "booth": false,
+   "name": "nvfp4"
+  },
+  {
+   "top": "ot_nvfp4_lane",
+   "info": {
+    "kind": "nvfp4",
+    "W": 16,
+    "acc_w": 44,
+    "share3x": true
+   },
+   "cells": {
+    "$_ANDNOT_": 167,
+    "$_AND_": 1111,
+    "$_DFFE_PP_": 44,
+    "$_MUX_": 80,
+    "$_NAND_": 1728,
+    "$_NOR_": 3,
+    "$_NOT_": 5,
+    "$_ORNOT_": 54,
+    "$_OR_": 83,
+    "$_XNOR_": 345,
+    "$_XOR_": 447
+   },
+   "gates": 4067,
+   "transistors": 25624,
+   "ff_transistors": 1320,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 1601.5,
+   "booth": false,
+   "name": "nvfp4"
+  },
+  {
+   "top": "ot_nvfp4_lane",
+   "info": {
+    "kind": "nvfp4",
+    "W": 16,
+    "acc_w": 44,
+    "share3x": false
+   },
+   "cells": {
+    "$_ANDNOT_": 202,
+    "$_AND_": 979,
+    "$_DFFE_PP_": 44,
+    "$_MUX_": 104,
+    "$_NAND_": 1796,
+    "$_NOR_": 3,
+    "$_NOT_": 4,
+    "$_ORNOT_": 112,
+    "$_OR_": 180,
+    "$_XNOR_": 400,
+    "$_XOR_": 552
+   },
+   "gates": 4376,
+   "transistors": 28130,
+   "ff_transistors": 1320,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 1758.125,
+   "booth": false,
+   "name": "nvfp4_no_share3x"
+  },
+  {
+   "top": "ot_x3_pre",
+   "info": {
+    "kind": "x3_pre",
+    "W": 16
+   },
+   "cells": {
+    "$_AND_": 85,
+    "$_NAND_": 203,
+    "$_ORNOT_": 16,
+    "$_OR_": 48,
+    "$_XNOR_": 48,
+    "$_XOR_": 112
+   },
+   "gates": 512,
+   "transistors": 3306,
+   "ff_transistors": 0,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 206.625,
+   "booth": false,
+   "name": "x3_pre"
+  },
+  {
+   "top": "ot_huffdec",
+   "info": {
+    "kind": "huffdec",
+    "lmax": 8,
+    "F": 8,
+    "nsym": 63
+   },
+   "cells": {
+    "$_ANDNOT_": 10,
+    "$_AND_": 38,
+    "$_DFFE_PP_": 22,
+    "$_MUX_": 46,
+    "$_NAND_": 54,
+    "$_NOR_": 10,
+    "$_NOT_": 5,
+    "$_ORNOT_": 9,
+    "$_OR_": 23,
+    "$_SDFFE_PP0P_": 3,
+    "$_XNOR_": 8,
+    "$_XOR_": 7
+   },
+   "gates": 235,
+   "transistors": 2210,
+   "ff_transistors": 762,
+   "weights_per_clock": 1,
+   "tr_per_wpc": 2210.0,
+   "booth": false,
+   "name": "huffdec_l8"
+  },
+  {
+   "top": "ot_huffdec",
+   "info": {
+    "kind": "huffdec",
+    "lmax": 12,
+    "F": 16,
+    "nsym": 63
+   },
+   "cells": {
+    "$_ANDNOT_": 11,
+    "$_AND_": 76,
+    "$_DFFE_PP_": 38,
+    "$_MUX_": 95,
+    "$_NAND_": 113,
+    "$_NOR_": 13,
+    "$_NOT_": 6,
+    "$_ORNOT_": 24,
+    "$_OR_": 47,
+    "$_SDFFE_PP0P_": 4,
+    "$_XNOR_": 16,
+    "$_XOR_": 9
+   },
+   "gates": 452,
+   "transistors": 4130,
+   "ff_transistors": 1276,
+   "weights_per_clock": 1,
+   "tr_per_wpc": 4130.0,
+   "booth": false,
+   "name": "huffdec_l12"
+  },
+  {
+   "top": "ot_huffdec",
+   "info": {
+    "kind": "huffdec",
+    "lmax": 16,
+    "F": 16,
+    "nsym": 63
+   },
+   "cells": {
+    "$_ANDNOT_": 16,
+    "$_AND_": 117,
+    "$_DFFE_PP_": 38,
+    "$_MUX_": 118,
+    "$_NAND_": 126,
+    "$_NOR_": 27,
+    "$_NOT_": 7,
+    "$_ORNOT_": 15,
+    "$_OR_": 54,
+    "$_SDFFE_PP0P_": 4,
+    "$_XNOR_": 27,
+    "$_XOR_": 15
+   },
+   "gates": 564,
+   "transistors": 4950,
+   "ff_transistors": 1276,
+   "weights_per_clock": 1,
+   "tr_per_wpc": 4950.0,
+   "booth": false,
+   "name": "huffdec_l16"
+  },
+  {
+   "top": "ot_ecsq_lane",
+   "info": {
+    "kind": "ecsq",
+    "W": 1,
+    "lmax": 12,
+    "F": 16,
+    "nsym": 63,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 53,
+    "$_AND_": 176,
+    "$_DFFE_PP_": 66,
+    "$_MUX_": 109,
+    "$_NAND_": 351,
+    "$_NOR_": 18,
+    "$_NOT_": 11,
+    "$_ORNOT_": 21,
+    "$_OR_": 120,
+    "$_SDFFE_PP0P_": 4,
+    "$_XNOR_": 115,
+    "$_XOR_": 170
+   },
+   "gates": 1214,
+   "transistors": 9992,
+   "ff_transistors": 2116,
+   "weights_per_clock": 1,
+   "tr_per_wpc": 9992.0,
+   "booth": false,
+   "name": "ecsq"
+  },
+  {
+   "top": "ot_ecsq_lane",
+   "info": {
+    "kind": "ecsq",
+    "W": 4,
+    "lmax": 12,
+    "F": 16,
+    "nsym": 63,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 125,
+    "$_AND_": 594,
+    "$_DFFE_PP_": 180,
+    "$_MUX_": 408,
+    "$_NAND_": 1270,
+    "$_NOR_": 62,
+    "$_NOT_": 42,
+    "$_ORNOT_": 93,
+    "$_OR_": 289,
+    "$_SDFFE_PP0P_": 16,
+    "$_XNOR_": 257,
+    "$_XOR_": 614
+   },
+   "gates": 3950,
+   "transistors": 31568,
+   "ff_transistors": 5944,
+   "weights_per_clock": 4,
+   "tr_per_wpc": 7892.0,
+   "booth": false,
+   "name": "ecsq"
+  },
+  {
+   "top": "ot_ecsq_lane",
+   "info": {
+    "kind": "ecsq",
+    "W": 16,
+    "lmax": 12,
+    "F": 16,
+    "nsym": 63,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 385,
+    "$_AND_": 2274,
+    "$_DFFE_PP_": 636,
+    "$_MUX_": 1597,
+    "$_NAND_": 4599,
+    "$_NOR_": 249,
+    "$_NOT_": 136,
+    "$_ORNOT_": 320,
+    "$_OR_": 1099,
+    "$_SDFFE_PP0P_": 64,
+    "$_XNOR_": 807,
+    "$_XOR_": 2143
+   },
+   "gates": 14309,
+   "transistors": 114052,
+   "ff_transistors": 21256,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 7128.25,
+   "booth": false,
+   "name": "ecsq"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 1,
+    "qbits": 6,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 36,
+    "$_AND_": 72,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 3,
+    "$_NAND_": 316,
+    "$_NOR_": 3,
+    "$_NOT_": 1,
+    "$_ORNOT_": 20,
+    "$_OR_": 8,
+    "$_XNOR_": 36,
+    "$_XOR_": 212
+   },
+   "gates": 735,
+   "transistors": 5450,
+   "ff_transistors": 840,
+   "weights_per_clock": 1,
+   "tr_per_wpc": 5450.0,
+   "booth": false,
+   "name": "sq6"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 4,
+    "qbits": 6,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 69,
+    "$_AND_": 221,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 12,
+    "$_NAND_": 1023,
+    "$_NOR_": 10,
+    "$_NOT_": 3,
+    "$_ORNOT_": 30,
+    "$_OR_": 16,
+    "$_XNOR_": 85,
+    "$_XOR_": 672
+   },
+   "gates": 2169,
+   "transistors": 14708,
+   "ff_transistors": 840,
+   "weights_per_clock": 4,
+   "tr_per_wpc": 3677.0,
+   "booth": false,
+   "name": "sq6"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 16,
+    "qbits": 6,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 171,
+    "$_AND_": 799,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 34,
+    "$_NAND_": 3391,
+    "$_NOR_": 21,
+    "$_NOT_": 6,
+    "$_ORNOT_": 125,
+    "$_OR_": 89,
+    "$_XNOR_": 305,
+    "$_XOR_": 2161
+   },
+   "gates": 7130,
+   "transistors": 46672,
+   "ff_transistors": 840,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 2917.0,
+   "booth": false,
+   "name": "sq6"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 16,
+    "qbits": 4,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 176,
+    "$_AND_": 490,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 31,
+    "$_NAND_": 2310,
+    "$_NOR_": 8,
+    "$_NOT_": 5,
+    "$_ORNOT_": 47,
+    "$_OR_": 45,
+    "$_XNOR_": 210,
+    "$_XOR_": 1489
+   },
+   "gates": 4839,
+   "transistors": 32032,
+   "ff_transistors": 840,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 2002.0,
+   "booth": false,
+   "name": "sq4"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 1,
+    "qbits": 8,
+    "acc_w": 32
+   },
+   "cells": {
+    "$_ANDNOT_": 42,
+    "$_AND_": 94,
+    "$_DFFE_PP_": 32,
+    "$_MUX_": 6,
+    "$_NAND_": 454,
+    "$_NOR_": 4,
+    "$_NOT_": 1,
+    "$_ORNOT_": 21,
+    "$_OR_": 8,
+    "$_XNOR_": 41,
+    "$_XOR_": 314
+   },
+   "gates": 1017,
+   "transistors": 7406,
+   "ff_transistors": 960,
+   "weights_per_clock": 1,
+   "tr_per_wpc": 7406.0,
+   "booth": false,
+   "name": "mac_int8"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 4,
+    "qbits": 8,
+    "acc_w": 32
+   },
+   "cells": {
+    "$_ANDNOT_": 70,
+    "$_AND_": 280,
+    "$_DFFE_PP_": 32,
+    "$_MUX_": 24,
+    "$_NAND_": 1369,
+    "$_NOR_": 7,
+    "$_NOT_": 4,
+    "$_ORNOT_": 46,
+    "$_OR_": 29,
+    "$_XNOR_": 117,
+    "$_XOR_": 860
+   },
+   "gates": 2838,
+   "transistors": 19080,
+   "ff_transistors": 960,
+   "weights_per_clock": 4,
+   "tr_per_wpc": 4770.0,
+   "booth": false,
+   "name": "mac_int8"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 16,
+    "qbits": 8,
+    "acc_w": 32
+   },
+   "cells": {
+    "$_ANDNOT_": 198,
+    "$_AND_": 1154,
+    "$_DFFE_PP_": 32,
+    "$_MUX_": 65,
+    "$_NAND_": 4618,
+    "$_NOR_": 27,
+    "$_NOT_": 5,
+    "$_ORNOT_": 148,
+    "$_OR_": 103,
+    "$_XNOR_": 403,
+    "$_XOR_": 2992
+   },
+   "gates": 9745,
+   "transistors": 63898,
+   "ff_transistors": 960,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 3993.625,
+   "booth": false,
+   "name": "mac_int8"
+  },
+  {
+   "top": "ot_vq_pre",
+   "info": {
+    "kind": "vq_pre",
+    "b": 4,
+    "P": 1,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 46,
+    "$_AND_": 132,
+    "$_MUX_": 42,
+    "$_NAND_": 549,
+    "$_NOR_": 19,
+    "$_NOT_": 7,
+    "$_ORNOT_": 92,
+    "$_OR_": 136,
+    "$_XNOR_": 193,
+    "$_XOR_": 320
+   },
+   "gates": 1536,
+   "transistors": 10356,
+   "ff_transistors": 0,
+   "weights_per_clock": 2,
+   "tr_per_wpc": 5178.0,
+   "booth": false,
+   "name": "vq_pre_b4"
+  },
+  {
+   "top": "ot_vq_lane",
+   "info": {
+    "kind": "vq",
+    "b": 4,
+    "P": 1,
+    "W": 2,
+    "acc_w": 28,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 34,
+    "$_AND_": 43,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 164,
+    "$_NAND_": 121,
+    "$_NOR_": 8,
+    "$_ORNOT_": 35,
+    "$_OR_": 14,
+    "$_XNOR_": 9,
+    "$_XOR_": 43
+   },
+   "gates": 499,
+   "transistors": 4600,
+   "ff_transistors": 840,
+   "weights_per_clock": 2,
+   "tr_per_wpc": 2300.0,
+   "booth": false,
+   "name": "vq_b4"
+  },
+  {
+   "top": "ot_vq_lane",
+   "info": {
+    "kind": "vq",
+    "b": 4,
+    "P": 2,
+    "W": 4,
+    "acc_w": 28,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 23,
+    "$_AND_": 66,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 345,
+    "$_NAND_": 213,
+    "$_NOR_": 5,
+    "$_NOT_": 2,
+    "$_ORNOT_": 59,
+    "$_OR_": 41,
+    "$_XNOR_": 17,
+    "$_XOR_": 72
+   },
+   "gates": 871,
+   "transistors": 7880,
+   "ff_transistors": 840,
+   "weights_per_clock": 4,
+   "tr_per_wpc": 1970.0,
+   "booth": false,
+   "name": "vq_b4"
+  },
+  {
+   "top": "ot_vq_lane",
+   "info": {
+    "kind": "vq",
+    "b": 4,
+    "P": 8,
+    "W": 16,
+    "acc_w": 28,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 21,
+    "$_AND_": 268,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 1357,
+    "$_NAND_": 750,
+    "$_NOR_": 12,
+    "$_NOT_": 7,
+    "$_ORNOT_": 271,
+    "$_OR_": 181,
+    "$_XNOR_": 110,
+    "$_XOR_": 209
+   },
+   "gates": 3214,
+   "transistors": 27822,
+   "ff_transistors": 840,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 1738.875,
+   "booth": false,
+   "name": "vq_b4"
+  },
+  {
+   "top": "ot_vq_pre",
+   "info": {
+    "kind": "vq_pre",
+    "b": 6,
+    "P": 1,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 93,
+    "$_AND_": 337,
+    "$_MUX_": 94,
+    "$_NAND_": 1311,
+    "$_NOR_": 30,
+    "$_NOT_": 38,
+    "$_ORNOT_": 207,
+    "$_OR_": 339,
+    "$_XNOR_": 536,
+    "$_XOR_": 628
+   },
+   "gates": 3613,
+   "transistors": 24064,
+   "ff_transistors": 0,
+   "weights_per_clock": 2,
+   "tr_per_wpc": 12032.0,
+   "booth": false,
+   "name": "vq_pre_b6"
+  },
+  {
+   "top": "ot_vq_lane",
+   "info": {
+    "kind": "vq",
+    "b": 6,
+    "P": 1,
+    "W": 2,
+    "acc_w": 28,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 48,
+    "$_AND_": 227,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 617,
+    "$_NAND_": 340,
+    "$_NOR_": 37,
+    "$_NOT_": 3,
+    "$_ORNOT_": 148,
+    "$_OR_": 112,
+    "$_XNOR_": 21,
+    "$_XOR_": 31
+   },
+   "gates": 1612,
+   "transistors": 13488,
+   "ff_transistors": 840,
+   "weights_per_clock": 2,
+   "tr_per_wpc": 6744.0,
+   "booth": false,
+   "name": "vq_b6"
+  },
+  {
+   "top": "ot_vq_lane",
+   "info": {
+    "kind": "vq",
+    "b": 6,
+    "P": 2,
+    "W": 4,
+    "acc_w": 28,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 54,
+    "$_AND_": 364,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 1263,
+    "$_NAND_": 636,
+    "$_NOR_": 118,
+    "$_NOT_": 1,
+    "$_ORNOT_": 274,
+    "$_OR_": 239,
+    "$_XNOR_": 19,
+    "$_XOR_": 70
+   },
+   "gates": 3066,
+   "transistors": 25490,
+   "ff_transistors": 840,
+   "weights_per_clock": 4,
+   "tr_per_wpc": 6372.5,
+   "booth": false,
+   "name": "vq_b6"
+  },
+  {
+   "top": "ot_vq_lane",
+   "info": {
+    "kind": "vq",
+    "b": 6,
+    "P": 8,
+    "W": 16,
+    "acc_w": 28,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 182,
+    "$_AND_": 1601,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 4954,
+    "$_NAND_": 2674,
+    "$_NOR_": 327,
+    "$_NOT_": 48,
+    "$_ORNOT_": 1126,
+    "$_OR_": 931,
+    "$_XNOR_": 102,
+    "$_XOR_": 217
+   },
+   "gates": 12190,
+   "transistors": 98618,
+   "ff_transistors": 840,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 6163.625,
+   "booth": false,
+   "name": "vq_b6"
+  },
+  {
+   "top": "ot_vq_pre",
+   "info": {
+    "kind": "vq_pre",
+    "b": 8,
+    "P": 1,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 152,
+    "$_AND_": 1013,
+    "$_MUX_": 171,
+    "$_NAND_": 3845,
+    "$_NOR_": 34,
+    "$_NOT_": 76,
+    "$_ORNOT_": 711,
+    "$_OR_": 899,
+    "$_XNOR_": 1528,
+    "$_XOR_": 1554
+   },
+   "gates": 9983,
+   "transistors": 65190,
+   "ff_transistors": 0,
+   "weights_per_clock": 2,
+   "tr_per_wpc": 32595.0,
+   "booth": false,
+   "name": "vq_pre_b8"
+  },
+  {
+   "top": "ot_vq_lane",
+   "info": {
+    "kind": "vq",
+    "b": 8,
+    "P": 1,
+    "W": 2,
+    "acc_w": 28,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 24,
+    "$_AND_": 1447,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 1816,
+    "$_NAND_": 2605,
+    "$_NOT_": 8,
+    "$_ORNOT_": 555,
+    "$_OR_": 750,
+    "$_XNOR_": 10,
+    "$_XOR_": 41
+   },
+   "gates": 7284,
+   "transistors": 50234,
+   "ff_transistors": 840,
+   "weights_per_clock": 2,
+   "tr_per_wpc": 25117.0,
+   "booth": false,
+   "name": "vq_b8"
+  },
+  {
+   "top": "ot_vq_lane",
+   "info": {
+    "kind": "vq",
+    "b": 8,
+    "P": 2,
+    "W": 4,
+    "acc_w": 28,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 46,
+    "$_AND_": 2855,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 3683,
+    "$_NAND_": 5130,
+    "$_NOR_": 3,
+    "$_NOT_": 18,
+    "$_ORNOT_": 1023,
+    "$_OR_": 1496,
+    "$_XNOR_": 11,
+    "$_XOR_": 78
+   },
+   "gates": 14371,
+   "transistors": 99014,
+   "ff_transistors": 840,
+   "weights_per_clock": 4,
+   "tr_per_wpc": 24753.5,
+   "booth": false,
+   "name": "vq_b8"
+  },
+  {
+   "top": "ot_vq_lane",
+   "info": {
+    "kind": "vq",
+    "b": 8,
+    "P": 8,
+    "W": 16,
+    "acc_w": 28,
+    "DW": 14
+   },
+   "cells": {
+    "$_ANDNOT_": 530,
+    "$_AND_": 11366,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 14465,
+    "$_NAND_": 18384,
+    "$_NOR_": 1056,
+    "$_NOT_": 51,
+    "$_ORNOT_": 5379,
+    "$_OR_": 6099,
+    "$_XNOR_": 72,
+    "$_XOR_": 248
+   },
+   "gates": 57678,
+   "transistors": 395726,
+   "ff_transistors": 840,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 24732.875,
+   "booth": false,
+   "name": "vq_b8"
+  },
+  {
+   "top": "ot_ecsq_lane",
+   "info": {
+    "kind": "ecsq",
+    "W": 1,
+    "lmax": 12,
+    "F": 16,
+    "nsym": 63,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 53,
+    "$_AND_": 160,
+    "$_DFFE_PP_": 66,
+    "$_MUX_": 101,
+    "$_NAND_": 226,
+    "$_NOR_": 43,
+    "$_NOT_": 8,
+    "$_ORNOT_": 22,
+    "$_OR_": 66,
+    "$_SDFFE_PP0P_": 4,
+    "$_XNOR_": 80,
+    "$_XOR_": 87
+   },
+   "gates": 916,
+   "transistors": 7896,
+   "ff_transistors": 2116,
+   "weights_per_clock": 1,
+   "tr_per_wpc": 7896.0,
+   "booth": true,
+   "name": "ecsq_booth"
+  },
+  {
+   "top": "ot_ecsq_lane",
+   "info": {
+    "kind": "ecsq",
+    "W": 4,
+    "lmax": 12,
+    "F": 16,
+    "nsym": 63,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 109,
+    "$_AND_": 555,
+    "$_DFFE_PP_": 180,
+    "$_MUX_": 420,
+    "$_NAND_": 871,
+    "$_NOR_": 179,
+    "$_NOT_": 32,
+    "$_ORNOT_": 84,
+    "$_OR_": 230,
+    "$_SDFFE_PP0P_": 16,
+    "$_XNOR_": 282,
+    "$_XOR_": 313
+   },
+   "gates": 3271,
+   "transistors": 27066,
+   "ff_transistors": 5944,
+   "weights_per_clock": 4,
+   "tr_per_wpc": 6766.5,
+   "booth": true,
+   "name": "ecsq_booth"
+  },
+  {
+   "top": "ot_ecsq_lane",
+   "info": {
+    "kind": "ecsq",
+    "W": 16,
+    "lmax": 12,
+    "F": 16,
+    "nsym": 63,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 357,
+    "$_AND_": 2240,
+    "$_DFFE_PP_": 636,
+    "$_MUX_": 1656,
+    "$_NAND_": 3366,
+    "$_NOR_": 723,
+    "$_NOT_": 147,
+    "$_ORNOT_": 334,
+    "$_OR_": 982,
+    "$_SDFFE_PP0P_": 64,
+    "$_XNOR_": 1117,
+    "$_XOR_": 1216
+   },
+   "gates": 12838,
+   "transistors": 104586,
+   "ff_transistors": 21256,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 6536.625,
+   "booth": true,
+   "name": "ecsq_booth"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 1,
+    "qbits": 6,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 39,
+    "$_AND_": 60,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 12,
+    "$_NAND_": 157,
+    "$_NOR_": 11,
+    "$_ORNOT_": 15,
+    "$_OR_": 17,
+    "$_XNOR_": 52,
+    "$_XOR_": 75
+   },
+   "gates": 466,
+   "transistors": 3712,
+   "ff_transistors": 840,
+   "weights_per_clock": 1,
+   "tr_per_wpc": 3712.0,
+   "booth": true,
+   "name": "sq6_booth"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 4,
+    "qbits": 6,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 44,
+    "$_AND_": 226,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 33,
+    "$_NAND_": 614,
+    "$_NOR_": 36,
+    "$_ORNOT_": 54,
+    "$_OR_": 70,
+    "$_XNOR_": 139,
+    "$_XOR_": 295
+   },
+   "gates": 1539,
+   "transistors": 10540,
+   "ff_transistors": 840,
+   "weights_per_clock": 4,
+   "tr_per_wpc": 2635.0,
+   "booth": true,
+   "name": "sq6_booth"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 16,
+    "qbits": 6,
+    "acc_w": 28
+   },
+   "cells": {
+    "$_ANDNOT_": 88,
+    "$_AND_": 899,
+    "$_DFFE_PP_": 28,
+    "$_MUX_": 135,
+    "$_NAND_": 2363,
+    "$_NOR_": 139,
+    "$_NOT_": 1,
+    "$_ORNOT_": 208,
+    "$_OR_": 263,
+    "$_XNOR_": 563,
+    "$_XOR_": 1153
+   },
+   "gates": 5840,
+   "transistors": 38378,
+   "ff_transistors": 840,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 2398.625,
+   "booth": true,
+   "name": "sq6_booth"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 1,
+    "qbits": 8,
+    "acc_w": 32
+   },
+   "cells": {
+    "$_ANDNOT_": 45,
+    "$_AND_": 69,
+    "$_DFFE_PP_": 32,
+    "$_MUX_": 10,
+    "$_NAND_": 198,
+    "$_NOR_": 8,
+    "$_ORNOT_": 16,
+    "$_OR_": 18,
+    "$_XNOR_": 55,
+    "$_XOR_": 96
+   },
+   "gates": 547,
+   "transistors": 4302,
+   "ff_transistors": 960,
+   "weights_per_clock": 1,
+   "tr_per_wpc": 4302.0,
+   "booth": true,
+   "name": "mac_int8_booth"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 4,
+    "qbits": 8,
+    "acc_w": 32
+   },
+   "cells": {
+    "$_ANDNOT_": 51,
+    "$_AND_": 244,
+    "$_DFFE_PP_": 32,
+    "$_MUX_": 35,
+    "$_NAND_": 740,
+    "$_NOR_": 25,
+    "$_ORNOT_": 65,
+    "$_OR_": 78,
+    "$_XNOR_": 133,
+    "$_XOR_": 395
+   },
+   "gates": 1798,
+   "transistors": 12348,
+   "ff_transistors": 960,
+   "weights_per_clock": 4,
+   "tr_per_wpc": 3087.0,
+   "booth": true,
+   "name": "mac_int8_booth"
+  },
+  {
+   "top": "ot_sq_lane",
+   "info": {
+    "kind": "sq",
+    "W": 16,
+    "qbits": 8,
+    "acc_w": 32
+   },
+   "cells": {
+    "$_ANDNOT_": 147,
+    "$_AND_": 927,
+    "$_DFFE_PP_": 32,
+    "$_MUX_": 138,
+    "$_NAND_": 2839,
+    "$_NOR_": 104,
+    "$_NOT_": 1,
+    "$_ORNOT_": 286,
+    "$_OR_": 268,
+    "$_XNOR_": 552,
+    "$_XOR_": 1527
+   },
+   "gates": 6821,
+   "transistors": 44948,
+   "ff_transistors": 960,
+   "weights_per_clock": 16,
+   "tr_per_wpc": 2809.25,
+   "booth": true,
+   "name": "mac_int8_booth"
+  }
+ ]
+}
