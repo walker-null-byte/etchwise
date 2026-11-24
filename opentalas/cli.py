@@ -96,6 +96,12 @@ def cmd_demo(a):
     return mod.main(a.out)
 
 
+def cmd_transformer(a):
+    from .transformer.flow import run_flow
+    run_flow(a.model, a.out, lanes=a.lanes, alpha=a.alpha, ctx=a.ctx, steps=a.steps, do_sim=not a.no_sim,
+             do_synth=not a.no_synth, n_held=a.held)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="opentalas", description="Compile NNs to hardwired-weight Verilog; estimate chip cost.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -143,6 +149,17 @@ def main(argv=None):
     d = sub.add_parser("demo", help="end-to-end digits demo")
     d.add_argument("--out", default="build/digits")
     d.set_defaults(fn=cmd_demo)
+    t = sub.add_parser("transformer", help="Llama-style transformer: compile -> golden -> RTL -> sim -> synth")
+    t.add_argument("--model", required=True, help="llama2.c checkpoint, e.g. models/stories260K.pt")
+    t.add_argument("--out", required=True)
+    t.add_argument("--lanes", type=int, default=4, help="matvec lanes (weights per clock), power of two")
+    t.add_argument("--alpha", type=float, default=0.55, help="ECSQ step = alpha * row std (bits/weight vs quality)")
+    t.add_argument("--ctx", type=int, default=256, help="KV cache depth / max sequence in the RTL")
+    t.add_argument("--steps", type=int, default=64, help="consecutive decode steps checked in RTL simulation")
+    t.add_argument("--held", type=int, default=40, help="held-out stories for perplexity")
+    t.add_argument("--no-sim", action="store_true")
+    t.add_argument("--no-synth", action="store_true")
+    t.set_defaults(fn=cmd_transformer)
     a = p.parse_args(argv)
     return a.fn(a) or 0
 

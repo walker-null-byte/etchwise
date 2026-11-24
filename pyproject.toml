@@ -18,7 +18,7 @@ dev = ["pytest"]
 opentalas = "opentalas.cli:main"
 
 [tool.setuptools]
-packages = ["opentalas", "opentalas.arch"]
+packages = ["opentalas", "opentalas.arch", "opentalas.transformer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

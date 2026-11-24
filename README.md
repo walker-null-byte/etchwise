@@ -99,9 +99,29 @@ small compute lanes. The fixed order allows entropy-coded (variable-length) weig
 Findings, assumptions and uncertainty bounds are in `research/hw/REPORT.md`. Headline: at consumer speeds compute is
 negligible and area is ROM bits x ROM cell area, so bits/weight and the (poorly known, +-2.5x) ROM cell area decide everything.
 
+## Transformer support (`opentalas/transformer/`, Karpathy stories260K)
+
+A Llama-style decode step (RMSNorm, RoPE, GQA, SwiGLU, KV cache) compiled to an `ot_core` RTL design: weights as
+per-lane canonical-Huffman bitstreams (ECSQ, one shared code table) in mask-ROM modules, a small sequential
+processor (microcode sequencer, L-lane ECSQ matvec engine reusing `arch/lanes.py`, vector unit for FWHT / RMSNorm /
+RoPE / softmax / SiLU), and RAM modules for activations and the int8 KV cache.
+
+```bash
+# models/ (gitignored): stories260K.pt + tok512.model from HF karpathy/tinyllamas (stories260K/), and
+# TinyStoriesV2-GPT4-valid.txt from roneneldan/TinyStories (calibration + held-out text)
+.venv/bin/opentalas transformer --model models/stories260K.pt --out build/stories260k [--lanes 4] [--alpha 0.55]
+.venv/bin/python examples/stories260k_demo.py --quick
+```
+
+Files: `model.py` (float reference + torch check), `quantize.py` (rotation, GPTQ-ECSQ, shared Huffman code),
+`golden.py` (bit-exact integer model, fixed-point spec in its docstring), `program.py` (microcode + ROM images),
+`rtl.py` (Verilog generator), `sim.py` (CXXRTL vs golden), `synth.py` (Yosys, storage bits separate).
+Results and limitations: `research/transformer/REPORT.md`.
+
 ## Limitations
 
-* Only MLPs (Linear+ReLU) compile to RTL; no conv/attention/LayerNorm/softmax hardware, no LLM RTL.
+* The unrolled MLP flow only handles Linear+ReLU. Transformers go through the separate sequential `ot_core` flow
+  (`opentalas/transformer/`), verified for stories260K only (dim 64, head_dim 8, 3 x 64 rotation blocks are hard-wired assumptions).
 * Transistor counts come from a generic-gate Yosys run with a textbook cell table, not a real standard-cell flow; no
   timing, power, place and route. Area = transistors / achieved density.
 * No cross-neuron sharing of adders, so the measured transistors/parameter is ~50x worse than the Taalas anchor.
