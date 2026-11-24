@@ -40,6 +40,7 @@ LANE_TR = {
 HUFFDEC_TR = 4130            # one decoder alone, lmax 12, 16-bit fetch (MEASURED)
 
 DATAPATH_FACTOR = {"opt": 1.5, "central": 2.0, "pess": 3.0}   # ASSUMED: FIFOs, act buffers, control, wiring
+DATAPATH_FACTOR.update(sky130_1l=2.0, sky130_2l=2.0)   # measured-cell ROM corners reuse the central datapath
 # ASSUMED LPDDR5X x64 PHY + controller area (mm2); PHYs/IO scale poorly with node.
 LPDDR_PHY_MM2 = {"N4": 8.0, "N6": 8.0, "N7": 8.0, "12nm": 10.0, "16nm": 10.0, "28nm": 12.0,
                  "40nm": 15.0, "65nm": 18.0, "130nm": 25.0}

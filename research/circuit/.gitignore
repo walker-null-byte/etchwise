@@ -1,0 +1,4 @@
+out/sim/*.sp
+out/ext/*.ext
+out/ext/log_*.txt
+out/*.lyrdb

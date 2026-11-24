@@ -79,3 +79,24 @@ def test_cli_default_unchanged(capsys):
     main(["estimate", "--config", str(CFG / "llama-3.2-1b.json"), "--nodes", "N6", "--arch", "stream-rom",
           "--bpw", "2.5", "--tps", "150", "--kv", "lpddr", "--kv-bits", "8", "--cell", "onehot", "--corner", "pess"])
     assert "stream-ROM" in capsys.readouterr().out
+
+
+def test_sky130_measured_cells():
+    """Measured SKY130 via-programmed cells (research/circuit): fit, ordering and the one-hot verdict."""
+    c = rom.calibration_check()
+    m = c["sky130_measured"]
+    assert abs(m["s2_m1"]["um2"] - 0.483) < 0.005 and 3.0 < c["sky130_binary_gu"] < 3.2
+    for k, v in m.items():                      # h=1.5, t_over=1 fit (L=1 m1 / L=2 lim2); S=3 lim2 is the outlier
+        assert abs(v["gu"] / v["fit_gu"] - 1) < {"s3_lim2": 0.3, "s8_lim24": 0.1}.get(k, 0.04), k
+    # measured binary cell lies between the opt and central corners at 130nm
+    assert rom.cell_gu(2, "opt", "130nm") < m["s2_m1"]["gu"] < rom.cell_gu(2, "central", "130nm")
+    # our ternary cell is ~3x smaller than Ankhdjet's as-built 2.21 um^2 cell
+    assert c["sky130_ternary_vs_ankhdjet"] < 0.35
+    # one layer of select lines: b=2 is break-even, b=3 loses to binary; two layers: b=2,3 win by 1.2-1.35x
+    b = m["s2_m1"]["um2_per_bit"]
+    assert 0.95 < b / m["s4_m1"]["um2_per_bit"] < 1.1 and b / m["s8_m1"]["um2_per_bit"] < 0.85
+    assert 1.25 < b / m["s4_lim2"]["um2_per_bit"] < 1.45 and 1.15 < b / m["s8_lim2"]["um2_per_bit"] < 1.3
+    t1 = {bb: g for _, bb, g in rom.onehot_table("sky130_1l", "130nm", 6)}
+    t2 = {bb: g for _, bb, g in rom.onehot_table("sky130_2l", "130nm", 6)}
+    assert t1[2] >= t1[1] * 0.98 and t1[3] > t1[1]
+    assert min(t2[2], t2[3]) < t2[1] / 1.15 and t2[5] > t2[1]

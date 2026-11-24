@@ -128,7 +128,8 @@ def main(argv=None):
     e.add_argument("--embed", default="rom", choices=["rom", "external"], help="stream-rom: input embedding placement")
     e.add_argument("--cell", default="binary", choices=["binary", "onehot"], help="stream-rom: ROM cell")
     e.add_argument("--cell-bits", type=int, default=3, help="stream-rom: bits per one-hot cell")
-    e.add_argument("--corner", default="central", choices=["opt", "central", "pess"], help="stream-rom: ROM/datapath corner")
+    e.add_argument("--corner", default="central", choices=["opt", "central", "pess", "sky130_1l", "sky130_2l"],
+                   help="stream-rom: ROM/datapath corner (sky130_*: GU-scaled from DRC-clean SKY130 layouts, research/circuit)")
     e.add_argument("--lane", default=None, choices=["nvfp4", "ecsq", "sq", "sq4", "vq4", "vq6", "vq8"],
                    help="stream-rom: lane type (default nvfp4 if bpw>=4.5 else ecsq)")
     e.set_defaults(fn=cmd_estimate)
