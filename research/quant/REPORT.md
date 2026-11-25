@@ -12,6 +12,8 @@ approximation of Taalas' 3/6-bit scheme. Qwen2.5-0.5B (main) and SmolLM2-360M (c
 * GPTQ is the most important ingredient; Hadamard matters a lot on SmolLM2 and, on Qwen, is needed unless the code
   alphabet is allowed to grow to ~120 symbols.
 * Decoder: per-tensor canonical Huffman, <= 44-53 symbols used, max code length 12 (10 costs < 0.01 bpw).
+* **Scale check (Qwen2.5-1.5B, broad C4+WikiText calibration): holds.** 3/6-mix quality at **2.70-2.74 bpw**, NVFP4
+  at **3.17-3.21 bpw**, on both WikiText-2 and C4 (the C4 gap seen at 0.5B was calibration bias). See the last section.
 
 ## Setup
 * Models: Qwen/Qwen2.5-0.5B (494 M params; 358 M in block linears; tied 136 M embedding), HuggingFaceTB/SmolLM2-360M
@@ -148,3 +150,54 @@ online), uniform grid with an 8-bit per-row step, GPTQ (calibrated on broad data
 max code length 10-12 and an alphabet of <= 64 symbols; operating point alpha ~0.55-0.67 (2.7-3.0 bpw). Fixed-rate
 INT3 g64 + Hadamard + GPTQ is the fallback if the variable-rate decoder turns out too costly. Validate on a >= 1 B
 model before committing.
+
+## Scale check: Qwen2.5-1.5B
+`big.py` (layer-by-layer evaluation and quantization so a 1.5 B model fits a 4 GB GPU; same quantizers and bit
+accounting as `run.py`), `plot_1p5b.py`, `results_1p5b.json`, `ppl_vs_bits_1p5b.png`. 1.31 B block-linear weights out of
+1.54 B. GPTQ calibration: 64 x 2048 tokens of C4 train + 64 x 2048 of WikiText-2 train (broad, unlike the 0.5 B runs).
+Eval: WikiText-2 test and a C4 validation slice, seqlen 2048.
+
+| method | block bpw | WikiText-2 ppl | C4 ppl |
+|---|---:|---:|---:|
+| BF16 | 16.00 | 9.270 | 14.582 |
+| NVFP4 RTN | 4.50 | 9.903 | 15.437 |
+| MXFP4 RTN | 4.25 | 10.467 | 16.376 |
+| INT4 per-row +Had +GPTQ | 4.01 | 9.603 | 15.115 |
+| 3/6-bit mix g64 +GPTQ (15.2 % at 6 bit) | 3.76 | 10.498 | 16.579 |
+| INT3 g64 +Had +GPTQ | 3.30 | 10.249 | 16.203 |
+| ECSQ a=0.39 +Had +GPTQ | 3.47 | 9.623 | 15.134 |
+| ECSQ a=0.47 +Had +GPTQ | 3.21 | 9.852 | 15.435 |
+| ECSQ a=0.55 +Had +GPTQ | 3.01 | 10.108 | 15.762 |
+| ECSQ a=0.55 +Had +GPTQ, sequential | 3.01 | 10.074 | 15.760 |
+| ECSQ a=0.55 +Had RTN (no GPTQ) | 3.00 | 11.902 | 18.231 |
+| ECSQ a=0.67 +Had +GPTQ | 2.72 | 10.522 | 16.488 |
+| ECSQ a=0.67 +Had +GPTQ, sequential | 2.72 | 10.516 | 16.430 |
+| ECSQ a=0.81 +Had +GPTQ | 2.45 | 11.251 | 17.536 |
+| ECSQ a=0.97 +Had +GPTQ | 2.27 | 12.691 | 19.573 |
+
+Bits needed to match (ECSQ +Had +GPTQ, Huffman bpw; log-ppl interpolation):
+
+| target | eval | Qwen2.5-0.5B | SmolLM2-360M | Qwen2.5-1.5B |
+|---|---|---:|---:|---:|
+| NVFP4 (4.50) | WikiText-2 | 3.18 | 3.16 | **3.17** |
+| NVFP4 (4.50) | C4 | 3.37 | n/a | **3.21** |
+| 3/6 mix (3.76) | WikiText-2 | 2.78 | 2.72 | **2.74** |
+| 3/6 mix (3.76) | C4 | <= 2.73 | n/a | **2.70** |
+| INT3 g64 +Had +GPTQ (3.30) | WikiText-2 / C4 | | | 2.91 / 2.84 |
+
+Findings:
+* **The ~2.75 bpw operating point holds at 1.5 B** (2.70-2.74), and the NVFP4-equivalent point stays at ~3.2 bpw.
+  With broad calibration, WikiText-2 and C4 agree within 0.04 bpw, so the 0.2 bpw C4 shift at 0.5 B was calibration
+  bias, not a weakness of the format.
+* GPTQ is still the main ingredient: at a=0.55, RTN costs +1.8 ppl (11.90 vs 10.11). Sequential GPTQ is worth only
+  0.00-0.03 ppl (noise level), so the cheaper non-sequential flow is enough.
+* Fixed-rate INT4 per-row +Had +GPTQ (4.01 bpw) beats NVFP4 RTN (9.60 vs 9.90) and almost equals ECSQ at 3.47 bpw. As
+  at 0.5 B, ECSQ saves ~0.3-0.4 bpw over the best fixed-rate format of equal quality (INT3 g64: 3.30 vs 2.84-2.91).
+* Decoder requirements are unchanged or easier: max code length 12, alphabet <= 37 symbols (<= 27 at a=0.55),
+  values within [-20, 19], all well inside the 64-symbol / +-31 budget.
+* Rate is very uniform, which helps a fixed ROM floorplan: per-tensor bpw max/min <= 1.02, per-layer bpw within
+  +-0.4 %, and the worst single row is <= 1.06x its tensor's mean. A lane needs only ~6 % rate headroom (or a small
+  FIFO) to stream rows at a fixed weight rate.
+
+Remaining caveats: still fake quant with bf16 activations, a single seed, and a 1.5 B model (8 B is expected to
+quantize at least as well). The 3/6 mix is our GPTQ approximation of Taalas' scheme.

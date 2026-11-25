@@ -119,6 +119,12 @@ def _q_tensor(W, H, cfg, rh, bits_override=None):
         info.update(bits=cs.total_bits, bits_entropy=cs.bpw_entropy * n, max_code_len=cs.max_code_len,
                     alphabet=cs.alphabet, qmin=cs.qmin, qmax=cs.qmax, huff=cs.huffman, ent=cs.entropy,
                     p0=float((codes == 0).mean()))
+        # per-row Huffman payload (bits/weight within the row): spread seen by row-parallel decoders
+        lut = np.zeros(cs.qmax - cs.qmin + 1, dtype=np.int64)
+        for sym, ln in cs.lengths.items():
+            lut[sym - cs.qmin] = ln
+        rb = lut[codes - cs.qmin].sum(1) / codes.shape[1]
+        info["row_bpw_q"] = [float(v) for v in np.percentile(rb, [0, 1, 50, 99, 100])]
     elif m == "vq2":
         b = cfg["b"]
         K = 2 ** b
