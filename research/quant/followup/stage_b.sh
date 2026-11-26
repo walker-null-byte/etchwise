@@ -19,15 +19,16 @@ for S in 1 2; do
 done
 # --- hardware arithmetic
 $RUN --results followup/res_hw.json --configs "ecsq:alpha=$A36,gptq=1,had=1" "bf16:ahad=1" \
-  "mix36:gptq=1,group=64,had=1" "affine:bits=3,group=64,gptq=1,had=1" \
-  --a8 none+kv static static+kv "static;down_in=s16" "static;down_in=s16+kv" "mse;down_in=s16+kv" dyn dyn+kv \
+  "mix36:gptq=1,group=64,had=1" \
+  --a8 none+kv static static+kv "static;down_in=s16+kv" "mse;down_in=s16+kv" dyn dyn+kv \
   > $OUT/b_hw.log 2>&1
 # --- LM head / tied embedding with ECSQ (block linears at the 3/6-matched alpha)
 E="ecsq:alpha=$A36,gptq=1,had=1"
-$RUN --results followup/res_emb.json --configs "$E" "$E,ealpha=0.39,egptq=1,ehad=1" "$E,ealpha=0.55,egptq=1,ehad=1" \
+$RUN --results followup/res_emb.json --configs "$E" "$E,ealpha=0.55,egptq=1,ehad=1" \
   "$E,ealpha=0.67,egptq=1,ehad=1" "$E,ealpha=0.81,egptq=1,ehad=1" "$E,ealpha=0.55,egptq=1,ehad=0" \
-  "$E,ealpha=0.81,egptq=1,ehad=0" "$E,ealpha=0.55,egptq=0,ehad=1" > $OUT/b_emb.log 2>&1
-# --- zero-shot tasks (full sets)
-$RUN --results followup/res_tasks.json --tasks arc_easy arc_challenge hellaswag piqa winogrande --configs bf16 nvfp4 \
+  "$E,ealpha=0.55,egptq=0,ehad=1" > $OUT/b_emb.log 2>&1
+# --- zero-shot tasks (fixed random 1000-document subsets per task; the GPU is thermally throttled)
+$RUN --results followup/res_tasks.json --tasks arc_easy arc_challenge hellaswag piqa winogrande \
+  --tasks-limit arc_easy=1000 arc_challenge=1000 hellaswag=1000 piqa=1000 winogrande=1000 --configs bf16 nvfp4 \
   "$NVG" "affine:bits=3,group=64,gptq=1,had=1" "mix36:gptq=1,group=64,had=1" "ecsq:alpha=$A36,gptq=1,had=1" \
   "ecsq:alpha=$AI3,gptq=1,had=1" > $OUT/b_tasks.log 2>&1

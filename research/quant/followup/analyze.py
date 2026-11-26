@@ -190,8 +190,88 @@ def paired_diff(a, b):
     return float(d.mean()), float(d.std(ddof=1) / np.sqrt(len(d)))
 
 
-if __name__ == "__main__":
+def main():
     rs = all_seed0()
-    lines = bits_table(rs, ["qwen2.5-0.5b", "smollm2-360m", "qwen2.5-1.5b"])
+    summary = {}
+    models = ["qwen2.5-0.5b", "smollm2-360m", "qwen2.5-1.5b"]
+    print("## (1) bits to match: every fixed-rate format\n")
+    lines = bits_table(rs, models)
     print(md_bits(lines))
-    sys.exit(0)
+    print("\n## (1b) fixed-rate Pareto frontier only\n")
+    print(md_bits(lines, only_frontier=True))
+    c4 = bits_table(rs, ["qwen2.5-0.5b", "qwen2.5-1.5b"], ppl="ppl_c4")
+    print("\n## (1c) C4 validation\n")
+    print(md_bits(c4, ppl_name="C4 ppl"))
+    summary["bits_to_match"] = lines
+    summary["bits_to_match_c4"] = c4
+
+    print("\n## (2) seeds\n")
+    summary["seeds"] = {}
+    for model in ("qwen2.5-0.5b", "qwen2.5-1.5b"):
+        seeds, rows, match = seed_table(model)
+        if len(seeds) < 2:
+            continue
+        summary["seeds"][model] = {"seeds": seeds, "rows": rows, "match": match}
+        print(f"{NAMES[model]}, seeds {seeds}\n\n| method | bpw | ppl mean +- std | per seed |\n|---|---:|---:|---|")
+        for r in rows:
+            print(f"| {r['label']} | {r['bpw_mean']:.3f} | {r['ppl_mean']:.3f} +- {r['ppl_std']:.3f} | "
+                  + " / ".join(f"{v:.3f}" for v in r["ppl"]) + " |")
+        for t, m in match.items():
+            print(f"| ECSQ bpw to match {t} ({m['target_bpw']:.3f}) | | {m['mean']:.3f} +- {m['std']:.3f} | "
+                  + " / ".join(f"{v:.3f}" for v in m["values"]) + " |")
+        print()
+
+    print("\n## (3) hardware arithmetic\n")
+    hw = hw_rows()
+    summary["hw"] = hw
+    if hw:
+        modes = [k for k in hw[0] if k not in ("model", "label", "bpw", "w_only")]
+        print("| model | weights | bpw | W only | " + " | ".join(modes) + " |\n|---|---|---:|---:|"
+              + "---:|" * len(modes))
+        for d in hw:
+            print(f"| {NAMES[d['model']]} | {d['label']} | {d['bpw']:.2f} | {d['w_only']:.3f} | "
+                  + " | ".join(f"{d.get(m, float('nan')):.3f}" for m in modes) + " |")
+
+    print("\n## (4) LM head / embedding ECSQ\n")
+    em = emb_rows()
+    summary["emb"] = em
+    print("| model | config | block bpw | emb bpw | all-in bpw | WikiText-2 ppl | alphabet / max len |\n"
+          "|---|---|---:|---:|---:|---:|---|")
+    for d in em:
+        print(f"| {NAMES[d['model']]} | {d['label']} | {d['block_bpw']:.3f} | {d['emb_bpw']:.3f} | "
+              f"{d['total_bpw']:.3f} | {d['ppl']:.3f} | {d['emb_alphabet'] or ''} / {d['emb_maxlen'] or ''} |")
+
+    print("\n## (5) zero-shot tasks (acc_norm; winogrande acc), % +- stderr\n")
+    tr = task_rows()
+    summary["tasks"] = [{k: v for k, v in d.items() if k != "tasks"} |
+                        {"tasks": {t: x[:4] for t, x in d["tasks"].items()}} for d in tr]
+    for model in models:
+        rows = [d for d in tr if d["model"] == model]
+        if not rows:
+            continue
+        tasks = list(rows[0]["tasks"])
+        ns = ", ".join(f"{t} {rows[0]['tasks'][t][2]}/{rows[0]['tasks'][t][3]}" for t in tasks)
+        print(f"{NAMES[model]} (docs: {ns})\n")
+        print("| method | bpw | ppl | " + " | ".join(tasks) + " | mean | mean vs BF16 (paired) |\n|---|---:|---:|"
+              + "---:|" * (len(tasks) + 2))
+        ref = next((d for d in rows if d["label"] == "BF16"), None)
+        for d in rows:
+            vals = [d["tasks"][t][0] for t in tasks]
+            pd_s = ""
+            if ref is not None and d is not ref:
+                # mean over tasks (equal weights) of the per-document paired difference, with its stderr
+                ms, vs = [], []
+                for t in tasks:
+                    dt = np.asarray(d["tasks"][t][4], float) - np.asarray(ref["tasks"][t][4], float)
+                    ms.append(dt.mean())
+                    vs.append(dt.var(ddof=1) / len(dt))
+                pd_s = f"{100 * np.mean(ms):+.1f} +- {100 * np.sqrt(np.sum(vs)) / len(tasks):.1f}"
+            print(f"| {d['label']} | {d['bpw']:.2f} | {d['ppl']:.2f} | "
+                  + " | ".join(f"{100 * d['tasks'][t][0]:.1f} +- {100 * d['tasks'][t][1]:.1f}" for t in tasks)
+                  + f" | {100 * np.mean(vals):.1f} | {pd_s} |")
+        print()
+    (HERE / "summary.json").write_text(json.dumps(summary, indent=1, default=float))
+
+
+if __name__ == "__main__":
+    main()
