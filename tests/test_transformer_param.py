@@ -1,0 +1,93 @@
+"""The ot_core generator is parameterised on the model: golden vs CXXRTL bit-exactness on small random configs whose
+shapes the stories260K checkpoint never exercises (GQA, head_dim != 8, dim and hidden not powers of two, q_dim != dim,
+padded rotation blocks, 1 or 2 shared multipliers, several lane counts), plus unit tests of the pieces."""
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from opentalas.transformer import golden as G, rtl, sim
+from opentalas.transformer.compiler import compile_from
+from opentalas.transformer.golden import GoldenCore
+from opentalas.transformer.model import Config, FloatModel, random_weights
+from opentalas.transformer.program import Layout
+
+BUILD = Path(__file__).resolve().parent.parent / "build"
+
+# name -> (config, rot, nmul, lanes)
+CASES = {
+    # dim 48 = 3 x 16 (not a power of two, no padding), head_dim 12, GQA 4/2, hidden 100 -> 112, rotation block 16
+    "gqa_hd12": (Config(dim=48, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=100, hidden_dim=100, max_seq_len=16),
+                 16, 1, 4),
+    # dim 40, explicit head_dim 20 (q_dim 80 != dim), rope theta 50000, vocab 300 (9 bit tokens), block 8, 2 multipliers
+    "hd20_theta": (Config(dim=40, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=300, hidden_dim=72, max_seq_len=16,
+                          rope_theta=50000.0, head_dim_override=20), 8, 2, 8),
+    # dim 48 padded to 64 with block 32 (zero-filled rotation lanes), MHA with head_dim 24, 2 multipliers
+    "padded_mha": (Config(dim=48, n_layers=1, n_heads=2, n_kv_heads=2, vocab_size=64, hidden_dim=90, max_seq_len=16),
+                   32, 2, 2),
+}
+
+
+def _compile(cfg, rot, seed=0):
+    w = random_weights(cfg, seed=seed + 1)
+    rng = np.random.default_rng(5 + seed)
+    cal = [list(map(int, rng.integers(0, cfg.vocab_size, 14))) for _ in range(8)]
+    c = compile_from(cfg, w, cal, ctx=16, rot=rot, verbose=False, n_shift_cal=3)
+    return c, rng
+
+
+def test_layout_derivations():
+    cfg = Config(dim=288, n_layers=6, n_heads=6, n_kv_heads=6, vocab_size=32000, hidden_dim=768, max_seq_len=256)
+    lay = Layout(cfg, 256)
+    assert (lay.hd, lay.kv_dim, lay.K_dim, lay.K_q, lay.K_hid) == (48, 288, 320, 320, 768)
+    assert lay.nsh == 8 and abs(lay.norm_c - (256 / 288) ** 0.5) < 1e-12
+    assert lay.TW == 15 and lay.PW == 8 and lay.kv_depth == 6 * 256 * 288
+    # stories260K shapes reproduce the original hard-wired values
+    lay0 = Layout(Config(), 256)
+    assert (lay0.K_dim, lay0.K_hid, lay0.nsh, lay0.norm_c, lay0.TW, lay0.PW) == (64, 192, 6, 1.0, 9, 8)
+    # microcode fields hold the largest value they will be asked to encode
+    assert dict(lay.fields["MV"])["rows"] >= 15 and dict(lay.fields["FWHT"])["nblk"] >= 4
+
+
+def test_fwht_blocks_and_zero_fill():
+    rng = np.random.default_rng(0)
+    v = rng.integers(-1000, 1000, 64)
+    neg = rng.random(64) < 0.5
+    out = G.op_fwht(v, neg, 4, nvalid=40, rot=16)
+    sv = np.where(neg, -v, v)
+    sv[40:] = 0
+    from opentalas.ecsq import sylvester_hadamard
+    H = sylvester_hadamard(16) * 4.0
+    assert np.array_equal(out.reshape(4, 16), np.rint(sv.reshape(4, 16) @ H).astype(np.int64))
+
+
+def test_golden_close_to_float_on_random_model():
+    """Sanity of the generalised compiler/golden on a non-trivial shape: logits track the float model."""
+    cfg = CASES["gqa_hd12"][0]
+    c, rng = _compile(cfg, 16)
+    core = GoldenCore(c.prog, c.qm)
+    fm = FloatModel(cfg, c.w)
+    cache = fm.new_cache()
+    ids = [int(x) for x in rng.integers(0, cfg.vocab_size, 10)]
+    cors = []
+    for p, t in enumerate(ids):
+        g = core.step(t, p)["logits"] / 4096.0
+        f = fm.step(t, p, cache)
+        cors.append(np.corrcoef(g, f)[0, 1])
+    assert np.mean(cors) > 0.9, cors
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_rtl_bit_exact_random_config(name):
+    cfg, rot, nmul, L = CASES[name]
+    c, rng = _compile(cfg, rot)
+    out = BUILD / f"tf_param_{name}"
+    meta = rtl.generate(c.prog, out, L=L, nmul=nmul)
+    sim.build(out, meta)
+    core = GoldenCore(c.prog, c.qm)
+    toks = [int(x) for x in rng.integers(0, cfg.vocab_size, 6)]
+    r = sim.verify(core, out, toks, trace_ops=40, trace_step=3)
+    assert r["bit_exact"], r["mismatches"][:3]
+    assert r["tok_match"] == r["logit_match"] == r["kv_match"] == len(toks) and r["trace_ok"]
+    for f in ("design.cc", "design.h", "sim.bin"):
+        (out / f).unlink(missing_ok=True)

@@ -13,43 +13,112 @@ import numpy as np
 
 from ..arch import lanes
 from . import luts
-from .golden import PB
 from .model import Config
-from .quantize import QModel, HID_PAD
+from .quantize import QModel
 
 OPS = ["HALT", "RESET", "EMBED", "NORM", "FWHT", "QUANT", "MV", "ROPE", "ATTN", "SILU", "ADD"]
 OPCODE = {n: i for i, n in enumerate(OPS)}
 OP_BITS = 4
-FIELDS = {
-    "HALT": [], "RESET": [],
-    "EMBED": [("SH", 5)],
-    "NORM": [("dst", 10), ("eps", 16)],
-    "FWHT": [("base", 10), ("nblk", 2), ("sbase", 13)],
-    "QUANT": [("src", 10), ("n", 8), ("sh", 5)],
-    "MV": [("K", 8), ("rows", 10), ("dsel", 2), ("dbase", 16), ("ob", 6), ("Mt", 16), ("SH", 6)],
-    "ROPE": [("src", 10), ("npairs", 6), ("sh", 5), ("dsel", 1), ("dbase", 16)],
-    "ATTN": [("qaddr", 10), ("kbase", 16), ("saddr", 10), ("oaddr", 10), ("Ma", 16), ("Sa", 6), ("shO", 5)],
-    "SILU": [("h1", 10), ("h3", 10), ("dst", 10), ("nvalid", 8), ("ntotal", 8), ("shg", 5)],
-    "ADD": [("src", 10)],
-}
-UW = OP_BITS + max(sum(w for _, w in f) for f in FIELDS.values())
-
-# scratch (T) memory map
-T_A, T_Q, T_K, T_O, T_H1, T_H3, T_OUT, T_S = 0, 192, 256, 288, 352, 524, 696, 768
-T_DEPTH = 1024
-XQ_DEPTH = 192
 FRAC_Q = 7
 
 
-def encode_instr(ins) -> int:
-    w = OPCODE[ins["op"]]
-    pos = OP_BITS
-    for name, width in FIELDS[ins["op"]]:
-        v = int(ins[name])
-        assert 0 <= v < (1 << width), f"{ins['op']}.{name}={v} does not fit {width} bits"
-        w |= v << pos
-        pos += width
-    return w
+def clog2(n):
+    """Bits needed to address n items (>= 1)."""
+    return max(1, math.ceil(math.log2(n))) if n > 1 else 1
+
+
+def bits_for(maxval):
+    """Unsigned field width that holds 0..maxval."""
+    return max(1, int(maxval).bit_length())
+
+
+def pad_to(n, m):
+    return -(-n // m) * m
+
+
+@dataclass
+class Layout:
+    """Everything the compiler, golden model and RTL generator derive from the model config.
+
+    * ``rot``: rotation block (power of two, FWHT block size). Every matvec input is zero padded to a multiple of it.
+    * ``res_bits`` / ``t_bits``: widths of the residual RAM and of the vector scratch RAM T (saturating).
+    * T map (scratch RAM words): A (rotation / SiLU staging, max padded K) | Q | K | O | H1 | H3 | OUT | S (scores).
+    * ``nsh``: RMSNorm mean shift, m = (sum x^2 >> nsh) + eps.  For dim a power of two this is exactly the mean; for
+      other dims the normalised output is scaled by ``norm_c = sqrt(2^nsh / dim)`` (folded into the next matvec scale).
+    """
+    cfg: Config
+    ctx: int
+    rot: int = 64
+    res_bits: int = 16
+    t_bits: int = 20
+
+    def __post_init__(self):
+        c, rot = self.cfg, self.rot
+        assert rot & (rot - 1) == 0 and rot >= 2
+        assert c.n_heads % c.n_kv_heads == 0 and c.head_dim % 2 == 0
+        self.dim, self.hid, self.nl = c.dim, c.hidden_dim, c.n_layers
+        self.nh, self.nkv, self.hd, self.vocab = c.n_heads, c.n_kv_heads, c.head_dim, c.vocab_size
+        self.q_dim, self.kv_dim = self.nh * self.hd, self.nkv * self.hd
+        self.K_dim, self.K_q, self.K_hid = (pad_to(n, rot) for n in (self.dim, self.q_dim, self.hid))
+        self.kmax = max(self.K_dim, self.K_q, self.K_hid)
+        self.nsh = max(1, int(round(math.log2(self.dim))))
+        self.norm_c = math.sqrt(2.0 ** self.nsh / self.dim)
+        self.t_lim = (1 << (self.t_bits - 1)) - 1
+        self.res_lim = (1 << (self.res_bits - 1)) - 1
+        # ---- T map
+        o, al = 0, (lambda n: pad_to(n, 8))
+        self.T_A = o; o += al(self.kmax)
+        self.T_Q = o; o += al(self.q_dim)
+        self.T_K = o; o += al(self.kv_dim)
+        self.T_O = o; o += al(self.K_q)
+        self.T_H1 = o; o += al(self.hid)
+        self.T_H3 = o; o += al(self.hid)
+        self.T_OUT = o; o += al(self.dim)
+        self.T_S = o; o += al(self.ctx)
+        self.t_depth = o
+        self.TA = clog2(self.t_depth)
+        self.kv_depth = self.nl * self.ctx * self.kv_dim
+        self.KVA = clog2(self.kv_depth)
+        self.TW, self.PW = clog2(self.vocab), clog2(self.ctx)
+        self.sites = [f"l{l}.{s}" for l in range(self.nl) for s in ("attn", "o", "ffn", "down")] + ["head"]
+        self.site_K = {s: self._site_k(s) for s in self.sites}
+        self.sbase, o = {}, 0
+        for s in self.sites:
+            self.sbase[s] = o
+            o += self.site_K[s]
+        self.n_signs = o
+        # ---- microcode word
+        wk, wdb = bits_for(self.kmax), max(self.KVA, self.TA)
+        wrows = bits_for(max(self.vocab, self.hid, self.dim, self.q_dim))
+        self.fields = {
+            "HALT": [], "RESET": [],
+            "EMBED": [("SH", 5)],
+            "NORM": [("dst", self.TA), ("eps", 16)],
+            "FWHT": [("base", self.TA), ("nblk", bits_for(self.kmax // rot)), ("nvalid", wk),
+                     ("sbase", bits_for(self.n_signs))],
+            "QUANT": [("src", self.TA), ("n", wk), ("sh", 5)],
+            "MV": [("K", wk), ("rows", wrows), ("dsel", 2), ("dbase", wdb), ("ob", 6), ("Mt", 16), ("SH", 6)],
+            "ROPE": [("src", self.TA), ("npairs", bits_for(self.q_dim // 2)), ("sh", 5), ("dsel", 1), ("dbase", wdb)],
+            "ATTN": [("qaddr", self.TA), ("kbase", self.KVA), ("saddr", self.TA), ("oaddr", self.TA), ("Ma", 16),
+                     ("Sa", 6), ("shO", 5)],
+            "SILU": [("h1", self.TA), ("h3", self.TA), ("dst", self.TA), ("nvalid", wk), ("ntotal", wk), ("shg", 5)],
+            "ADD": [("src", self.TA)],
+        }
+        self.UW = OP_BITS + max(sum(w for _, w in f) for f in self.fields.values())
+
+    def _site_k(self, site):
+        kind = site.split(".")[-1]
+        return {"attn": self.K_dim, "ffn": self.K_dim, "head": self.K_dim, "o": self.K_q, "down": self.K_hid}[kind]
+
+    def encode(self, ins) -> int:
+        w = OPCODE[ins["op"]]
+        pos = OP_BITS
+        for name, width in self.fields[ins["op"]]:
+            v = int(ins[name])
+            assert 0 <= v < (1 << width), f"{ins['op']}.{name}={v} does not fit {width} bits"
+            w |= v << pos
+            pos += width
+        return w
 
 
 def site_list(cfg: Config):
@@ -79,9 +148,9 @@ class Scales:
         return np.repeat(np.repeat(c, rep), cfg.head_dim)
 
 
-def derive_scales(cfg: Config, st: dict, margin=1.1) -> Scales:
+def derive_scales(cfg: Config, st: dict, margin=1.1, res_bits=16) -> Scales:
     res = st["res"] * margin
-    res_frac = int(min(10, math.floor(math.log2(30000.0 / res))))
+    res_frac = int(min(10, math.floor(math.log2(30000.0 * 2.0 ** (res_bits - 16) / res))))
     sq8 = [120.0 / (st["qr"][l] * margin) for l in range(cfg.n_layers)]
     sk8 = [list(120.0 / (np.maximum(st["kr"][l], 1e-6) * margin)) for l in range(cfg.n_layers)]
     sv8 = [list(120.0 / (np.maximum(st["v"][l], 1e-6) * margin)) for l in range(cfg.n_layers)]
@@ -119,6 +188,7 @@ class Program:
     qm: QModel
     scales: Scales
     qsh: dict
+    lay: Layout = None
     DSEL_T = DSEL_T
     DSEL_VC = DSEL_VC
     DSEL_ARG = DSEL_ARG
@@ -131,7 +201,7 @@ class Program:
 
     # ------------------------------------------------------------------ ROM images
     def ucode_words(self):
-        return [encode_instr(i) for i in self.instrs]
+        return [self.lay.encode(i) for i in self.instrs]
 
     def scale_bytes(self):
         out = []
@@ -162,10 +232,10 @@ class Program:
     def rom_images(self, L=4, F=16):
         """name -> dict(width, words(list of int)). Words are unsigned two's-complement patterns."""
         cfg, ctx = self.cfg, self.params["ctx"]
-        cos, sin = luts.cossin_tables(ctx, cfg.head_dim)
+        cos, sin = luts.cossin_tables(ctx, cfg.head_dim, cfg.rope_theta)
         m16 = lambda a: [int(v) & 0xFFFF for v in a]
         roms = {
-            "ucode": dict(width=UW, words=self.ucode_words()),
+            "ucode": dict(width=self.lay.UW, words=self.ucode_words()),
             "scale": dict(width=8, words=self.scale_bytes()),
             "emb": dict(width=8, words=[int(v) & 0xFF for v in self.qm.emb_q.ravel()]),
             "embm": dict(width=16, words=[int(v) for v in self.emb_m]),
@@ -182,26 +252,33 @@ class Program:
         return roms
 
 
-def build_program(cfg: Config, qm: QModel, sc: Scales, qsh: dict, ctx: int = 256) -> Program:
+def build_program(cfg: Config, qm: QModel, sc: Scales, qsh: dict, ctx: int = 256, lay: Layout = None) -> Program:
     """Emit the microcode for one decode step."""
+    lay = lay or Layout(cfg, ctx, rot=qm.rot)
+    assert lay.rot == qm.rot
     rf = sc.res_frac
     ins = []
     add = lambda op, **kw: ins.append(dict(op=op, **kw))
-    sites = site_list(cfg)
-    sbase = {s: i * HID_PAD for i, s in enumerate(sites)}
-    sign_neg = np.zeros(len(sites) * HID_PAD, dtype=bool)
+    sites = lay.sites
+    sbase = lay.sbase
+    sign_neg = np.zeros(lay.n_signs, dtype=bool)
     for s in sites:
         sg = qm.rot_signs[s]
+        assert len(sg) == lay.site_K[s]
         sign_neg[sbase[s]:sbase[s] + len(sg)] = sg < 0
-    eps = max(1, int(round(1e-5 * 2.0 ** (2 * rf))))
+    # eps in the units of m = (sum x^2 >> nsh): real eps 1e-5 corresponds to 1e-5 * dim / 2^nsh
+    eps = max(1, int(round(1e-5 * 2.0 ** (2 * rf) * lay.dim / 2.0 ** lay.nsh)))
     step = qm.emb_step
-    SHe = int(np.clip(math.floor(math.log2(65535.0 / (step.max() * 2 ** rf))), 1, 15))
+    SHe = int(np.clip(math.floor(math.log2((2.0 ** (lay.res_bits) - 1) / (step.max() * 2 ** rf))), 1, 15))
     emb_m = np.rint(step * 2 ** rf * 2 ** SHe).astype(np.int64)
     assert emb_m.max() < 1 << 16
-    hd, nh, nkv, hid = cfg.head_dim, cfg.n_heads, cfg.n_kv_heads, cfg.hidden_dim
+    hd, nh, nkv, hid = lay.hd, lay.nh, lay.nkv, lay.hid
+    kvd = lay.kv_dim
+    sqrt_rot = math.sqrt(lay.rot)
+    tq = 2 ** FRAC_Q * lay.norm_c                  # real -> integer units of the RMSNorm output
 
     def sX_of(site, tscale):
-        return tscale * 8.0 / 2.0 ** qsh[site]
+        return tscale * sqrt_rot / 2.0 ** qsh[site]
 
     def mv(tname, r0, rows, sX, sO, ob, dsel, dbase):
         t = qm.tensors[tname]
@@ -209,51 +286,51 @@ def build_program(cfg: Config, qm: QModel, sc: Scales, qsh: dict, ctx: int = 256
         add("MV", K=t.K, rows=rows, dsel=dsel, dbase=dbase, ob=ob, Mt=Mt, SH=SH, _tensor=tname, _r0=r0)
 
     def norm_block(site):
-        add("NORM", dst=T_A, eps=eps)
-        add("FWHT", base=T_A, nblk=1, sbase=sbase[site])
-        add("QUANT", src=T_A, n=64, sh=qsh[site], _site=site)
+        add("NORM", dst=lay.T_A, eps=eps)
+        add("FWHT", base=lay.T_A, nblk=lay.K_dim // lay.rot, nvalid=lay.dim, sbase=sbase[site])
+        add("QUANT", src=lay.T_A, n=lay.K_dim, sh=qsh[site], _site=site)
 
     add("RESET")
     add("EMBED", SH=SHe)
     for l in range(cfg.n_layers):
         S = f"l{l}."
-        sA = sX_of(S + "attn", 2 ** FRAC_Q)
+        sA = sX_of(S + "attn", tq)
         norm_block(S + "attn")
         sq16 = sc.sq8[l] * 2 ** sc.shq
-        mv(S + "wq", 0, nh * hd, sA, sq16, 20, DSEL_T, T_Q)
+        mv(S + "wq", 0, nh * hd, sA, sq16, 20, DSEL_T, lay.T_Q)
         for h in range(nkv):
-            mv(S + "wk", h * hd, hd, sA, sc.sk8[l][h] * 2 ** sc.shk, 20, DSEL_T, T_K + h * hd)
+            mv(S + "wk", h * hd, hd, sA, sc.sk8[l][h] * 2 ** sc.shk, 20, DSEL_T, lay.T_K + h * hd)
         for h in range(nkv):
-            mv(S + "wv", h * hd, hd, sA, sc.sv8[l][h], 8, DSEL_VC, l * ctx * 32 + h * hd)
-        add("ROPE", src=T_Q, npairs=nh * hd // 2, sh=sc.shq, dsel=0, dbase=T_Q)
+            mv(S + "wv", h * hd, hd, sA, sc.sv8[l][h], 8, DSEL_VC, l * ctx * kvd + h * hd)
+        add("ROPE", src=lay.T_Q, npairs=nh * hd // 2, sh=sc.shq, dsel=0, dbase=lay.T_Q)
         for h in range(nkv):
-            add("ROPE", src=T_K + h * hd, npairs=hd // 2, sh=sc.shk, dsel=1, dbase=l * ctx * 32 + h * hd)
+            add("ROPE", src=lay.T_K + h * hd, npairs=hd // 2, sh=sc.shk, dsel=1, dbase=l * ctx * kvd + h * hd)
         for h in range(nh):
             kv = h // (nh // nkv)
             Ka = 256.0 * math.log2(math.e) / (math.sqrt(hd) * sc.sq8[l] * sc.sk8[l][kv])
             Sa = 14 - math.floor(math.log2(Ka))
             Ma = int(round(Ka * 2 ** Sa))
             assert Sa >= 1 and Ma < 1 << 16
-            add("ATTN", qaddr=T_Q + h * hd, kbase=l * ctx * 32 + kv * hd, saddr=T_S, oaddr=T_O + h * hd,
+            add("ATTN", qaddr=lay.T_Q + h * hd, kbase=l * ctx * kvd + kv * hd, saddr=lay.T_S, oaddr=lay.T_O + h * hd,
                 Ma=Ma, Sa=Sa, shO=sc.shO)
-        add("FWHT", base=T_O, nblk=1, sbase=sbase[S + "o"])
-        add("QUANT", src=T_O, n=64, sh=qsh[S + "o"], _site=S + "o")
-        mv(S + "wo", 0, cfg.dim, sX_of(S + "o", 1.0), 2.0 ** rf, 20, DSEL_T, T_OUT)
-        add("ADD", src=T_OUT)
-        sF = sX_of(S + "ffn", 2 ** FRAC_Q)
+        add("FWHT", base=lay.T_O, nblk=lay.K_q // lay.rot, nvalid=lay.q_dim, sbase=sbase[S + "o"])
+        add("QUANT", src=lay.T_O, n=lay.K_q, sh=qsh[S + "o"], _site=S + "o")
+        mv(S + "wo", 0, cfg.dim, sX_of(S + "o", 1.0), 2.0 ** rf, 20, DSEL_T, lay.T_OUT)
+        add("ADD", src=lay.T_OUT)
+        sF = sX_of(S + "ffn", tq)
         norm_block(S + "ffn")
-        mv(S + "w1", 0, hid, sF, 64.0, 16, DSEL_T, T_H1)
-        mv(S + "w3", 0, hid, sF, sc.s3[l], 16, DSEL_T, T_H3)
-        add("SILU", h1=T_H1, h3=T_H3, dst=T_A, nvalid=hid, ntotal=HID_PAD, shg=sc.shg[l])
-        add("FWHT", base=T_A, nblk=3, sbase=sbase[S + "down"])
-        add("QUANT", src=T_A, n=HID_PAD, sh=qsh[S + "down"], _site=S + "down")
+        mv(S + "w1", 0, hid, sF, 64.0, 16, DSEL_T, lay.T_H1)
+        mv(S + "w3", 0, hid, sF, sc.s3[l], 16, DSEL_T, lay.T_H3)
+        add("SILU", h1=lay.T_H1, h3=lay.T_H3, dst=lay.T_A, nvalid=hid, ntotal=lay.K_hid, shg=sc.shg[l])
+        add("FWHT", base=lay.T_A, nblk=lay.K_hid // lay.rot, nvalid=lay.K_hid, sbase=sbase[S + "down"])
+        add("QUANT", src=lay.T_A, n=lay.K_hid, sh=qsh[S + "down"], _site=S + "down")
         cg = 256.0 * sc.s3[l] / 2.0 ** sc.shg[l]
-        mv(S + "w2", 0, cfg.dim, sX_of(S + "down", cg), 2.0 ** rf, 20, DSEL_T, T_OUT)
-        add("ADD", src=T_OUT)
+        mv(S + "w2", 0, cfg.dim, sX_of(S + "down", cg), 2.0 ** rf, 20, DSEL_T, lay.T_OUT)
+        add("ADD", src=lay.T_OUT)
     norm_block("head")
-    mv("head", 0, cfg.vocab_size, sX_of("head", 2 ** FRAC_Q), sc.logit_scale, 24, DSEL_ARG, 0)
+    mv("head", 0, cfg.vocab_size, sX_of("head", tq), sc.logit_scale, 24, DSEL_ARG, 0)
     add("HALT")
-    return Program(cfg, ins, dict(ctx=ctx, res_frac=rf, SHe=SHe), emb_m, sign_neg, qm, sc, dict(qsh))
+    return Program(cfg, ins, dict(ctx=ctx, res_frac=rf, SHe=SHe, rot=lay.rot), emb_m, sign_neg, qm, sc, dict(qsh), lay)
 
 
 def quant_sites(cfg):

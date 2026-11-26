@@ -23,10 +23,11 @@ class Config:
     max_seq_len: int = 512
     norm_eps: float = 1e-5
     rope_theta: float = 10000.0
+    head_dim_override: int = 0          # 0: dim // n_heads (llama2.c); non-zero for Llama-3 style n_heads*head_dim != dim
 
     @property
     def head_dim(self):
-        return self.dim // self.n_heads
+        return self.head_dim_override or self.dim // self.n_heads
 
     @property
     def kv_dim(self):
@@ -197,3 +198,17 @@ def tokenize_story(sp, story, max_len=None):
 
 def decode_tokens(sp, ids):
     return sp.decode([int(i) for i in ids if int(i) not in (sp.bos_id(), sp.eos_id())])
+
+
+# ------------------------------------------------------------------------- synthetic models (tests / bring-up)
+def random_weights(cfg: Config, seed=0):
+    """Random Llama-style weights (float64) with the structure of ``load_checkpoint``'s output; used for tests of the
+    parameterised core on shapes (GQA, head_dim != 8, dim not a power of two) for which no checkpoint exists."""
+    rng = np.random.default_rng(seed)
+    d, hd, nh, nkv, hid = cfg.dim, cfg.head_dim, cfg.n_heads, cfg.n_kv_heads, cfg.hidden_dim
+    mat = lambda r, c: rng.normal(size=(r, c)) / np.sqrt(c)
+    layers = [dict(wq=mat(nh * hd, d), wk=mat(nkv * hd, d), wv=mat(nkv * hd, d), wo=mat(d, nh * hd), w1=mat(hid, d),
+                   w2=mat(d, hid), w3=mat(hid, d), attn_norm=1 + 0.2 * rng.normal(size=d),
+                   ffn_norm=1 + 0.2 * rng.normal(size=d)) for _ in range(cfg.n_layers)]
+    emb = rng.normal(size=(cfg.vocab_size, d)) * 0.8
+    return dict(tok_emb=emb, output=emb.copy(), norm=1 + 0.2 * rng.normal(size=d), layers=layers)

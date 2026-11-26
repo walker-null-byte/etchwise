@@ -99,7 +99,9 @@ def cmd_demo(a):
 def cmd_transformer(a):
     from .transformer.flow import run_flow
     run_flow(a.model, a.out, lanes=a.lanes, alpha=a.alpha, ctx=a.ctx, steps=a.steps, do_sim=not a.no_sim,
-             do_synth=not a.no_synth, n_held=a.held)
+             do_synth=not a.no_synth, n_held=a.held, rot=a.rot, nmul=a.nmul, tok=a.tok, data=a.data,
+             do_quality=not a.no_quality, n_cal=a.n_cal, n_shift_cal=a.n_shift_cal, trace_ops=a.trace_ops,
+             reuse=a.reuse)
 
 
 def main(argv=None):
@@ -160,6 +162,15 @@ def main(argv=None):
     t.add_argument("--held", type=int, default=40, help="held-out stories for perplexity")
     t.add_argument("--no-sim", action="store_true")
     t.add_argument("--no-synth", action="store_true")
+    t.add_argument("--no-quality", action="store_true", help="skip the perplexity / top-1 evaluation")
+    t.add_argument("--rot", type=int, default=64, help="rotation (FWHT) block, power of two; inputs are zero padded to it")
+    t.add_argument("--nmul", type=int, default=1, choices=[1, 2], help="shared multipliers in the vector unit")
+    t.add_argument("--tok", default=None, help="sentencepiece model (default: tok512.model next to --model)")
+    t.add_argument("--data", default=None, help="TinyStories text (default: TinyStoriesV2-GPT4-valid.txt next to --model)")
+    t.add_argument("--reuse", action="store_true", help="reuse OUT/compiled.pkl (skips compile and quality)")
+    t.add_argument("--n-cal", type=int, default=150, help="calibration stories")
+    t.add_argument("--n-shift-cal", type=int, default=12, help="stories used to calibrate QUANT shifts")
+    t.add_argument("--trace-ops", type=int, default=60, help="ops of one decode step compared op-by-op against golden")
     t.set_defaults(fn=cmd_transformer)
     a = p.parse_args(argv)
     return a.fn(a) or 0

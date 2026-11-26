@@ -51,7 +51,7 @@ def synthesize(build_dir, meta=None, jobs=6) -> dict:
         out["storage"] = dict(
             ram_bits=rams, ram_bits_total=sum(rams.values()),
             ram_bits_ex_kv=sum(v for k, v in rams.items() if k not in ("kc", "vc")),
-            kv_bits_at_512=2 * 8 * 5 * 512 * 32,
+            kv_bits_at_512=2 * 8 * meta["n_layers"] * 512 * meta["kv_dim"],
             sram_transistors_6T=SRAM_T_PER_BIT * sum(rams.values()),
             flop_transistors_if_regfile=FF_T_PER_BIT * sum(rams.values()),
             rom_bits={k: v["bits"] for k, v in roms.items() if not k.startswith("w")},
