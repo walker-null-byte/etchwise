@@ -99,7 +99,7 @@ def test_silu_gate_vs_float():
     h1 = np.arange(-700, 700, 7)
     lut = luts.silu_table()
     h3 = np.full(h1.shape, 1000)
-    g = G.op_silu_gate(h1, h3, 8, lut)                        # silu_q8 * h3 >> 8
+    g, _ = G.op_silu_gate(h1, h3, 8, lut)                     # silu_q8 * h3 >> 8
     x = h1 / 64.0
     ref = x / (1 + np.exp(-x)) * 1000                          # silu(x) * h3 (Q8 cancels the >> 8)
     assert np.abs(g - ref).max() < 0.5 * 1000 / 256 + 25

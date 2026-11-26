@@ -5,6 +5,7 @@ import numpy as np
 
 from .model import FloatModel
 from .golden import GoldenCore
+from .batch import BatchCore
 
 
 def _logsoftmax(l):
@@ -13,17 +14,14 @@ def _logsoftmax(l):
 
 
 def float_logits_fn(model: FloatModel):
-    def run(ids):
-        c = model.new_cache()
-        return np.array([model.step(t, p, c) for p, t in enumerate(ids)])
-    return run
+    """Teacher-forced logits of a whole sequence (batched forward; equal to stepping ``model.step``)."""
+    return lambda ids: model.forward_seq(list(ids))
 
 
 def golden_logits_fn(core: GoldenCore, logit_scale=4096.0):
-    def run(ids):
-        core.reset_cache()
-        return np.array([core.step(t, p)["logits"] / logit_scale for p, t in enumerate(ids)])
-    return run
+    """Teacher-forced golden logits of a whole sequence, via ``batch.BatchCore`` (bit-identical to stepping ``core``)."""
+    bc = BatchCore(core.prog, core.qm)
+    return lambda ids: bc.run(list(ids)) / logit_scale
 
 
 def perplexity(logits_fn, seqs):
@@ -50,6 +48,16 @@ def greedy(step_fn, prompt, n_new, ctx=10 ** 9):
         lg = step_fn(tok, p)
         tok = int(np.argmax(lg))
     return out
+
+
+def top1_agreement_seq(ref_logits_fn, test_logits_fn, sequences):
+    """Teacher-forced top-1 agreement from whole-sequence logits functions."""
+    agree = tot = 0
+    for ids in sequences:
+        a, b = ref_logits_fn(ids[:-1]), test_logits_fn(ids[:-1])
+        agree += int((a.argmax(1) == b.argmax(1)).sum())
+        tot += len(ids) - 1
+    return agree / tot, tot
 
 
 def top1_agreement(ref_step_factory, test_step_factory, sequences):

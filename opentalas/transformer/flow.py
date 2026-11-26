@@ -48,10 +48,10 @@ def evaluate_quality(c: Compiled, log=print, n_held=40, gen_len=200, n_prompts=l
         gen = quality.greedy(lambda t, p: fm.step(t, p, c0), prompt, gen_len, ctx=c.prog.params["ctx"])
         seqs.append(prompt + gen)
         texts.append(decode_tokens(sp, prompt + gen))
-    ff = quality.float_stepper(fm)
-    q["top1_ecsq_vs_float"], n1 = quality.top1_agreement(ff, quality.float_stepper(fq), seqs)
-    q["top1_golden_vs_float"], _ = quality.top1_agreement(ff, quality.golden_stepper(core), seqs)
-    q["top1_golden_vs_ecsq"], _ = quality.top1_agreement(quality.float_stepper(fq), quality.golden_stepper(core), seqs)
+    ff, fe, gf = quality.float_logits_fn(fm), quality.float_logits_fn(fq), quality.golden_logits_fn(core)
+    q["top1_ecsq_vs_float"], n1 = quality.top1_agreement_seq(ff, fe, seqs)
+    q["top1_golden_vs_float"], _ = quality.top1_agreement_seq(ff, gf, seqs)
+    q["top1_golden_vs_ecsq"], _ = quality.top1_agreement_seq(fe, gf, seqs)
     q["top1_tokens"] = n1
     log(f"  top-1 agreement on {len(seqs)} float-generated {gen_len}-token continuations ({n1} tokens): "
         f"ECSQ-float vs float {q['top1_ecsq_vs_float']:.3f}, golden vs float {q['top1_golden_vs_float']:.3f}, "
@@ -92,10 +92,10 @@ def run_rtl_sim(c: Compiled, build_dir, meta, n_steps=64, log=print, opt="-O1", 
 
 
 def run_flow(model, out, lanes=4, alpha=0.55, ctx=256, steps=64, do_sim=True, do_synth=True, n_held=40, log=print,
-             rot=64, nmul=1, tok=None, data=None, do_quality=True, n_cal=150, n_shift_cal=12, trace_ops=60, opt="-O1", reuse=False, res_bits=16, t_bits=20):
+             rot=64, nmul=1, tok=None, data=None, do_quality=True, n_cal=150, n_shift_cal=12, trace_ops=60, opt="-O1", reuse=False, res_bits=16, t_bits=20, hw=None):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    summary = dict(model=str(model), lanes=lanes, alpha=alpha, ctx=ctx, rot=rot, nmul=nmul)
+    summary = dict(model=str(model), lanes=lanes, alpha=alpha, ctx=ctx, rot=rot, nmul=nmul, hw=hw)
     log(f"[1/5] compile: calibrate, ECSQ (alpha={alpha}) with GPTQ, scales, program")
     t0 = time.time()
     pk = out / "compiled.pkl"
@@ -106,7 +106,8 @@ def run_flow(model, out, lanes=4, alpha=0.55, ctx=256, steps=64, do_sim=True, do
         log(f"  reused {pk}")
     else:
         c = compile_model(model, alpha=alpha, ctx=ctx, cache=out / "calib.pkl", verbose=False, rot=rot, tok=tok,
-                          data=data, res_bits=res_bits, t_bits=t_bits, n_cal=n_cal, n_shift_cal=n_shift_cal, n_held=n_held)
+                          data=data, res_bits=res_bits, t_bits=t_bits, n_cal=n_cal, n_shift_cal=n_shift_cal, n_held=n_held,
+                          hw=hw)
         pk.write_bytes(pickle.dumps(c.prog))
     bb = bit_budget(c.qm)["_total"]
     code = c.qm.code
