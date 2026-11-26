@@ -73,12 +73,31 @@ the 2-layer cells 5-6x slower at R=512 (5-9 ns) and fail a 20 ns window at R>=10
 li1 lines strapped by a higher metal every ~64 rows (strap rows not drawn; ESTIMATE a few % area).
 Energy per bit equals binary when reads are ordered phase-major (lines toggle once per column pass); reading
 the b phases of one row back to back costs 2.6-10x more because the select lines toggle on every read.
+
+CORNER STATUS (independent review, research/review/REVIEW.md C3). `central` is the DEFAULT and the primary corner.
+`opt`, `sky130_1l` and `sky130_2l` are OPTIMISTIC SENSITIVITIES, not predictions. Under `sky130_1l` / `sky130_2l` the
+Taalas HC1 configuration (Llama-3.1-8B, 3.6 b, 17k tok/s, 4K fp16 KV in SRAM, N6) predicts about 497 mm2 against the
+real ~815 mm2 (central: 769 mm2 in the old flat-periphery model), so these corners are INCONSISTENT with the Taalas
+anchor and the 175 mm2 / $170 numbers derived from them must not be quoted as a pitch number. Reasons: the b=2
+one-hot cell behind them needs undrawn met3 straps (unstrapped it misreads at R=512 with a 4 ns cycle), li1 has no N6
+equivalent, the SKY130 grid unit uses standard-cell track pitches (minimum met1 pitch 0.28 um gives 3.75 GU for the
+binary cell instead of 3.09, +21%), Ankhdjet's own ASAP7 estimate is 2.5x worse than GU scaling predicts, and a real
+ROM macro likely has 1.3-1.6x periphery (SRAM arrays: 1.6x), not 1.25x. `taalas_corner_check()` in stream_rom.py
+prints the HC1-configuration prediction for every corner.
+
+THROUGHPUT-DEPENDENT READOUT (added after the review, M1). The corner `periph` factor is the macro periphery measured /
+assumed at LOW throughput (decoders, precharge, taps, sense amps, ~150 tok/s). Aggregate read bandwidth is
+B = ROM bits x tok/s (every stored bit is read once per token). `readout_mm2()` below adds the part that grows with B and
+the stream_rom model subtracts its value at the 150 tok/s reference, so the 150 tok/s designs keep the old area and the
+17k tok/s design pays the difference. All constants are ASSUMED (see READOUT).
 """
 from __future__ import annotations
 import math
 from ..nodes import NODES, grid_unit_um2
 
 CORNERS = {
+    # central = primary/default. opt, sky130_1l, sky130_2l = OPTIMISTIC SENSITIVITIES (see CORNER STATUS above):
+    # they predict HC1 at ~497 mm2 (sky130_*) / far below (opt) vs the real ~815 mm2.
     #           h_cpp  t_over  layers (None = node n_metal)  periphery factor  line-driver GU
     "opt":     dict(h_cpp=1.0,  t_over=1, layers=None, periph=1.10, driver_gu=30.0),
     "central": dict(h_cpp=2.0,  t_over=2, layers=2,    periph=1.25, driver_gu=60.0),
@@ -86,6 +105,14 @@ CORNERS = {
     # measured SKY130 cell geometry (see docstring); periphery/driver are estimates
     "sky130_1l": dict(h_cpp=1.5, t_over=1, layers=1,   periph=1.25, driver_gu=24.0),
     "sky130_2l": dict(h_cpp=1.5, t_over=1, layers=2,   periph=1.25, driver_gu=24.0),
+}
+
+CORNER_ROLE = {
+    "central": "primary (default); consistent with the Taalas HC1 anchor under assumed 4K fp16 KV",
+    "opt": "optimistic sensitivity: physical floor, predicts HC1 far below 815 mm2",
+    "pess": "pessimistic sensitivity: Ankhdjet as-built academic cell",
+    "sky130_1l": "optimistic sensitivity: SKY130 DRC-clean cell, 1 select-line layer; predicts HC1 at ~497 mm2 vs real 815",
+    "sky130_2l": "optimistic sensitivity: SKY130 cell, 2 line layers incl. an undrawn strap; predicts HC1 at ~497 mm2 vs real 815",
 }
 
 # DRC-clean SKY130 cells (research/circuit/out/layout_meta.json): (states, style) -> (width, height) um
@@ -96,6 +123,39 @@ SKY130_MEASURED = {
 }
 ANKHDJET_CELL_UM2 = 1.70 * 1.30
 ROWS_PER_COLUMN = 512   # bitline length assumed for amortising one-hot line drivers
+
+
+# ---- throughput-dependent readout / distribution periphery (ASSUMED constants; see module docstring) -----------------
+READOUT = dict(
+    f_read_hz=250e6,        # ROM array read rate per active sense amp: 4 ns cycle (SPICE R=512 PASS at T=4 ns, research/circuit)
+    sa_gu=200.0,            # GU per ACTIVE sense amp bit: latch SA + column mux + local driver beyond the static macro share
+    flop_gu=25.0,           # GU per distribution wire: one pipeline flop/repeater (~30 transistors)
+    f_bus_hz=1e9,           # distribution bus rate per wire = lane clock
+    wire_len_frac=0.10,     # mean wire length = frac x sqrt(ROM array mm2): lanes are distributed next to the macros
+    wire_pitch_mp=4.0,      # wire pitch = this x minimum metal pitch (intermediate layers are fatter)
+    wire_layers=6,          # routing layers over/around the array that the bus can share
+)
+
+
+def readout_mm2(bits_per_s: float, array_mm2: float, node="N6", f_bus_hz: float | None = None) -> float:
+    """Area (mm2) of the readout/distribution periphery that scales with aggregate weight read bandwidth `bits_per_s`.
+
+      active sense-amp bits   n_sa   = B / f_read             -> sa_gu x GU each
+      distribution wires      n_wire = B / f_bus              -> one flop (flop_gu x GU) + a wire of length
+                                                                 wire_len_frac x sqrt(array_mm2) at pitch
+                                                                 wire_pitch_mp x min metal pitch, shared by wire_layers
+    Conservative in charging the wires as die area even though upper metals may cross over the array. At 17k tok/s on
+    the 8B (about 480 Tbit/s) this is tens of mm2; at 150 tok/s it is ~1 mm2. Not a layout; an order-of-magnitude term.
+    """
+    c = READOUT
+    n = NODES[node]
+    gu = grid_unit_um2(node)
+    f_bus = f_bus_hz or c["f_bus_hz"]
+    n_sa = bits_per_s / c["f_read_hz"]
+    n_wire = bits_per_s / f_bus
+    wire_len_um = c["wire_len_frac"] * math.sqrt(array_mm2) * 1e3
+    wire_um2 = n_wire * wire_len_um * (c["wire_pitch_mp"] * n["mp_nm"] * 1e-3) / c["wire_layers"]
+    return (n_sa * c["sa_gu"] * gu + n_wire * c["flop_gu"] * gu + wire_um2) * 1e-6
 
 
 def _corner(corner):

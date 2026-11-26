@@ -49,7 +49,7 @@ def cmd_estimate(a):
         cfg = StreamROMConfig(bpw=a.bpw if a.bpw is not None else bits_for(fmt), embed_bpw=a.embed_bpw,
                               tps=a.tps, clock_ghz=a.clock, kv=a.kv, kv_bits=a.kv_bits, ctx=a.context,
                               embed=a.embed, cell=a.cell, cell_bits=a.cell_bits, corner=a.corner, lane=a.lane,
-                              lpddr_gbps=a.lpddr_gbps)
+                              lpddr_gbps=a.lpddr_gbps, eng_nre_usd=a.eng_nre)
         rows = estimate_stream_rom(spec, a.nodes, cfg, a.max_die, a.volume, a.custom_mask_frac)
         print(format_stream_table(rows, spec, cfg, a.volume, a.max_die))
     else:
@@ -121,7 +121,9 @@ def main(argv=None):
     e.add_argument("--arch", default="taalas-anchor", choices=["taalas-anchor", "stream-rom"],
                    help="taalas-anchor: transistors/param model (default); stream-rom: ROM + lanes + KV model")
     e.add_argument("--bpw", type=float, default=None, help="stream-rom: bits/weight of block linears (default: --format)")
-    e.add_argument("--embed-bpw", type=float, default=None, help="stream-rom: bits/weight of embeddings/LM head")
+    e.add_argument("--embed-bpw", type=float, default=8.0,
+                   help="stream-rom: bits/weight of embeddings/LM head (default 8, as in the quality study; use the same "
+                        "value as --bpw to reproduce the old all-ECSQ accounting)")
     e.add_argument("--clock", type=float, default=1.0, help="stream-rom: lane clock, GHz")
     e.add_argument("--kv", default="sram", choices=["sram", "lpddr"], help="stream-rom: KV cache placement")
     e.add_argument("--lpddr-gbps", type=float, default=68.0, help="stream-rom: LPDDR bandwidth budget per die")
@@ -129,7 +131,12 @@ def main(argv=None):
     e.add_argument("--cell", default="binary", choices=["binary", "onehot"], help="stream-rom: ROM cell")
     e.add_argument("--cell-bits", type=int, default=3, help="stream-rom: bits per one-hot cell")
     e.add_argument("--corner", default="central", choices=["opt", "central", "pess", "sky130_1l", "sky130_2l"],
-                   help="stream-rom: ROM/datapath corner (sky130_*: GU-scaled from DRC-clean SKY130 layouts, research/circuit)")
+                   help="stream-rom: ROM/datapath corner. central = primary (default). opt, sky130_1l, sky130_2l are OPTIMISTIC "
+                        "sensitivities (they predict the Taalas HC1 config at ~497 mm2 vs the real 815; see arch/rom.py), "
+                        "pess is a pessimistic one")
+    e.add_argument("--eng-nre", type=float, default=None,
+                   help="stream-rom: engineering NRE per first die design, USD (design+verification+IP); default = "
+                        "assumed per-node value in nodes.py")
     e.add_argument("--lane", default=None, choices=["nvfp4", "ecsq", "sq", "sq4", "vq4", "vq6", "vq8"],
                    help="stream-rom: lane type (default nvfp4 if bpw>=4.5 else ecsq)")
     e.set_defaults(fn=cmd_estimate)
