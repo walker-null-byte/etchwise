@@ -93,11 +93,14 @@ small compute lanes. The fixed order allows entropy-coded (variable-length) weig
 
 ```bash
 .venv/bin/opentalas estimate --config examples/configs/llama-3.1-8b.json --nodes N6,28nm --arch stream-rom \
-    --bpw 2.5 --tps 150 --kv lpddr --kv-bits 8 --context 4096 [--cell binary|onehot --cell-bits 3] [--corner opt|central|pess]
+    --bpw 2.78 --tps 150 --kv lpddr --kv-bits 8 --context 4096 [--embed-bpw 8] [--cell binary|onehot --cell-bits 3] \
+    [--corner central|opt|pess|sky130_1l|sky130_2l] [--eng-nre USD]   # central = primary; the others are sensitivities
 ```
 
 Findings, assumptions and uncertainty bounds are in `research/hw/REPORT.md`. Headline: at consumer speeds compute is
 negligible and area is ROM bits x ROM cell area, so bits/weight and the (poorly known, +-2.5x) ROM cell area decide everything.
+The estimator reports cost without NRE, with mask NRE and with an assumed engineering NRE, a 10k/100k/1M volume sweep, and
+an assumed-constant power model (W, J/token); embeddings / LM head default to 8 bits.
 
 ## Transformer support (`opentalas/transformer/`, Karpathy stories260K)
 

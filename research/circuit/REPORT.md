@@ -11,11 +11,14 @@ ESTIMATE: hand calculation, stated where used. No Monte Carlo mismatch. No tape-
 ## 1. Summary
 
 * **The bit-plane readout works.** In phase p, select line v is driven low iff bit p of v is 1; the precharged
-  bitline then returns bit p of the active row's stored index. It read random contents back correctly for every row
-  and every phase, in both read orders: R=64 at 4 corners, and R=512 at ss/125 C. Worst-case off-leakage (every
+  bitline then returns bit p of the active row's stored index. It read random contents back correctly. At R=64 every
+  row and every phase was read, at 4 corners; at R=512 (ss/125 C, both read orders) only **12 sampled rows** were read, not
+  every row. Worst-case off-leakage (every
   other cell on a low line) is negligible: at most 0.12 nA per cell at ff/125 C, and at most 10 mV of bitline droop
   over 20 ns even at R=2048. Column length is limited by read time, not by leakage.
-* **The density claim (1.4-1.8x better per bit at b=2-3) is not supported in SKY130.** A via-programmed *binary*
+* **The one-hot density gain is at most 1.35x in SKY130 (b=2, two line layers including an undrawn met3 strap) and ~1.04x with
+  one line layer; it is unverified at FinFET.** The earlier central-corner claim (1.4-1.8x per bit at b=2-3) is not supported.
+  A via-programmed *binary*
   cell is 0.700 x 0.690 = 0.483 um2 = 3.09 GU, half of rom.py's central corner (6 GU). Its width is set by the
   diffusion pitch (0.42 + 0.27 um, about 2 metal tracks), which already holds BL + GND. Every extra one-hot select
   line costs one full track.
@@ -29,14 +32,20 @@ ESTIMATE: hand calculation, stated where used. No Monte Carlo mismatch. No tape-
 
   With 3 layers, li1 can no longer be strapped.
 * **Ankhdjet's ternary cell (2.21 um2) is 3.1-3.7x larger than a minimum-rule SKY130 ternary cell**
-  (0.704 / 0.593 um2), so the pess corner is an as-built academic cell, not a physical bound.
+  (0.704 / 0.593 um2), so the pess corner is an as-built academic cell, not a physical bound. This compares a
+  **storage-only minimum-rule cell (ours) with an as-built analog compute-in-memory cell (theirs)**, so it is not a
+  like-for-like density gap.
+* **Grid-unit (GU) definition caveat.** The SKY130 grid unit uses standard-cell track pitches (0.46 x 0.34 um = 0.156 um2).
+  With the minimum met1 pitch (0.28 um) the binary cell is 3.75 GU instead of 3.09 GU (+21%), so every GU figure derived
+  from SKY130 is ~21% optimistic against that definition.
 * **Energy.** Read phase-major (one bit plane over all rows, then the next): a one-hot bit costs the same as a binary
   bit (282-302 vs 283 fJ at R=512, full swing). Reading the b phases of one row back to back costs 2.6-10x more,
   because the select lines toggle on every read.
 * **rom.py:** new measured corners `sky130_1l` / `sky130_2l` (h_cpp=1.5, t_over=1, L=1/2) and a `SKY130_MEASURED`
   table. The existing corners are unchanged. Per bit with periphery, `sky130_2l` gives binary 3.75 GU, b=2 2.88,
   b=3 3.23, b=4 4.39 (1.30x / 1.16x / 0.85x vs binary). Central gives 1.45x / 1.42x. The new corners are selectable
-  with `opentalas estimate --arch stream-rom --corner sky130_1l|sky130_2l`.
+  with `opentalas estimate --arch stream-rom --corner sky130_1l|sky130_2l`, **as optimistic sensitivities only**: under
+  them the Taalas HC1 configuration is predicted at ~497 mm2 against the real ~815 mm2 (`central` is the primary corner).
 
 ## 2. Cell topology (all variants)
 
@@ -65,8 +74,9 @@ Verification:
 * The KLayout deck does not check licon-to-gate, diffusion enclosure of licon, poly endcap/extension or latch-up.
   Deliberate errors confirmed this; Magic flags them, so Magic is the FEOL authority. A mutation test (gate moved
   0.04 um) confirmed that Magic catches licon.11 and poly.7 inside the tile.
-* Connectivity: Magic extracted every programmed 8x8 array; 64/64 transistors have their source on the select line
-  their stored value calls for (open for value 0). A deliberately wrong via was caught.
+* Connectivity: Magic extracted every programmed 8x8 array and a script checked that 64/64 transistors have their source
+  on the select line their stored value calls for (open for value 0). A deliberately wrong via was caught. This is
+  extraction plus a script, **not LVS** (no schematic-vs-layout comparison). The Magic DRC logs are not saved in `out/`.
 
 | variant | S | line layers | cell W x H (um) | um2/cell | um2/bit | GU/cell | GU/bit | vs binary | 8x8 incl. tap row (um2) | 8x8 um2/bit |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -173,9 +183,10 @@ Maximum R at the worst corner within a 20 ns window: binary and m1 one-hot ≥ 4
 functional run); unstrapped li1+met2 512 (1024 at ff only); strapped li1+met2 behaves like m1 with about 1.3x the
 delay.
 
-**Functional bit-plane readout** (random data, every row x phase, select lines switching between cycles):
+**Functional bit-plane readout** (random data, select lines switching between cycles; every row x phase at R=64, **12
+sampled rows** at R=512):
 * PASS for all 8 variants at R=64, T=3 ns, at ss/125, ff/-40, ff/125 and tt/27 C (64-192 reads each).
-* PASS for bin/s3/s4/s8_m1 at R=512 ss/125, T=4 ns, in both row-major and phase-major order.
+* PASS for bin/s3/s4/s8_m1 at R=512 ss/125, T=4 ns, in both row-major and phase-major order (12 sampled rows).
 * Unstrapped li1 variants at R=512:
   - T=4 ns: FAIL. Only slow 1s are misread (4-14 per run); no 0 was ever misread.
   - T=12 ns: s4_lim2 and s8_lim2 PASS. s3_lim2 and s8_lim24 miss one far-end li1 read each, which needs ~7.5 ns
@@ -216,13 +227,18 @@ The checker's negative control (T=0.45 ns) fails as it should.
   - opt's binary (2 GU) is below what via programming allows (3.09 GU). 2 GU needs one contacted pitch per row,
     which only diffusion- or implant-programmed ROM reaches.
 
-Llama-3.1-8B at N6, 2.78 bpw ECSQ (3/6-mix quality), 150 tok/s, int8 KV in LPDDR at 4K context, max die 858 mm2,
-100k units (orchestrator re-run with `opentalas estimate --arch stream-rom`):
+Llama-3.1-8B at N6, 2.78 bpw ECSQ (3/6-mix quality, block linears) with the **8-bit embedding / LM head of the quality study**
+(3.46 bpw all-in), 150 tok/s, int8 KV in LPDDR at 4K context, max die 858 mm2, 100k units, unit cost with mask NRE
+(`opentalas estimate --arch stream-rom`, regenerated 2026-11-26 after the review; the earlier table below it used a
+2.78-bit embedding and gave central 433 mm2 / $261, one-hot b=2 303 mm2 / $210 and sky130_2l 223 / 175 / 194 mm2):
 
 | corner | binary | one-hot b=2 | one-hot b=3 |
 |---|---|---|---|
-| central | 433 mm2, $261 | 303 mm2, $210 | 308 mm2, $212 |
-| sky130_2l (GU-scaled measurement) | 223 mm2, $184 | 175 mm2, $171 | 194 mm2, $176 |
+| central (primary) | 536 mm2, $310 | 374 mm2, $237 | 381 mm2, $239 |
+| sky130_2l (optimistic sensitivity; b=2 needs an undrawn strap) | 275 mm2, $201 | 214 mm2, $182 | 239 mm2, $189 |
+
+The `sky130_*` rows are lower bounds, not predictions (Section 1: the corner is inconsistent with the Taalas anchor); do not
+quote 175 mm2 / $170. Adding the assumed engineering NRE, the central binary chip costs $610 per unit at 100k.
 
 ## 6. Transfer to FinFET (N6) — reasoning, not simulated
 

@@ -1,19 +1,33 @@
 # How many bits per weight does a hardwired chip need?
 
 ECSQ (randomized Hadamard + uniform grid + GPTQ + per-tensor Huffman) vs NVFP4 / MXFP4 / INT4 / 2-D VQ and an
-approximation of Taalas' 3/6-bit scheme. Qwen2.5-0.5B (main) and SmolLM2-360M (cross-check). Nov 2026.
+unrotated GPTQ proxy of Taalas' 3/6-bit scheme. Qwen2.5-0.5B (main) and SmolLM2-360M (cross-check). Nov 2026.
 
 ## TL;DR
-* ECSQ matches the Taalas-style 3/6 mix at **~2.75 bpw** (vs 3.76) and NVFP4 RTN at **~3.17 bpw** (vs 4.5) on both
-  models (WikiText-2; on C4 the NVFP4 match moves to ~3.37 bpw for Qwen because GPTQ is calibrated on WikiText).
-* Most of the gain is rotation + GPTQ: fixed-rate INT3 g64 with the same Hadamard + GPTQ (3.30 bpw) already beats our
-  3/6 mix. Entropy coding adds **0.33-0.41 bpw** of savings at 3-bit quality and makes 2.25-2.75 bpw usable
-  (fixed-rate INT2 g64 +Had +GPTQ: ppl 48.8 at 2.28 bpw vs ECSQ 21.0 at 2.27).
-* GPTQ is the most important ingredient; Hadamard matters a lot on SmolLM2 and, on Qwen, is needed unless the code
-  alphabet is allowed to grow to ~120 symbols.
+* **Headline: entropy-coded ECSQ (randomized Hadamard + uniform grid + GPTQ + per-tensor Huffman) saves about 0.4 bpw
+  (~12 %) on the block linears against the best fixed-rate rotated GPTQ format we measured, INT3 g64 + Had + GPTQ (3.30
+  bpw), at equal perplexity.** ECSQ matches that format at 2.89 bpw (Qwen2.5-0.5B and SmolLM2-360M, WikiText-2) and 2.91 bpw
+  (Qwen2.5-1.5B; 2.84 on C4). This is the fair number, and it is what the 0.4 bpw of Huffman coding versus a fixed-rate code
+  buys once rotation and GPTQ are held equal.
+* Against weaker baselines the gap is larger, but those comparisons are not claims about the best alternative:
+  * **vs our unrotated GPTQ proxy of Taalas' 3/6-bit scheme (3.76 bpw; the scheme itself is not public):** ECSQ matches its
+    quality at ~2.75 bpw (2.74-2.78), i.e. ~27 % fewer bits. The proxy has no Hadamard rotation, and fixed-rate INT3 g64 +
+    Had + GPTQ (3.30 bpw) already beats it on all three models (ppl 15.11 vs 15.45, 13.71 vs 14.36, 10.25 vs 10.50), so most
+    of that gap is rotation, not entropy coding.
+  * **vs NVFP4 with round-to-nearest (RTN, 4.5 bpw):** ECSQ matches its quality at ~3.17 bpw (3.16-3.21; on C4 at 0.5B ~3.37
+    because GPTQ was calibrated on WikiText). NVFP4 with rotation + GPTQ (MR-GPTQ) was not measured, and INT4 per-row + Had +
+    GPTQ (4.02 bpw) already beats NVFP4 RTN at lower bpw.
+* Entropy coding adds **0.33-0.41 bpw** of savings at 3-bit quality and makes 2.25-2.75 bpw usable (fixed-rate INT2 g64 +Had
+  +GPTQ: ppl 48.8 at 2.28 bpw vs ECSQ 21.0 at 2.27).
+* GPTQ is the most important ingredient; Hadamard matters a lot on SmolLM2 and, on Qwen, is needed unless the code alphabet is
+  allowed to grow to ~120 symbols.
 * Decoder: per-tensor canonical Huffman, <= 44-53 symbols used, max code length 12 (10 costs < 0.01 bpw).
-* **Scale check (Qwen2.5-1.5B, broad C4+WikiText calibration): holds.** 3/6-mix quality at **2.70-2.74 bpw**, NVFP4
-  at **3.17-3.21 bpw**, on both WikiText-2 and C4 (the C4 gap seen at 0.5B was calibration bias). See the last section.
+* **All numbers are block-linear bpw.** The embedding / LM head are 8-bit RTN in every row: for Llama-3.1-8B that is block
+  linears 2.78 bpw but about **3.46 bpw all-in** (ROM bits / parameters, including 8-bit embedding / LM head and bf16 norms).
+* **Scale check (Qwen2.5-1.5B, broad C4+WikiText calibration): holds.** 3/6-mix quality at 2.70-2.74 bpw, NVFP4 RTN at
+  3.17-3.21 bpw, INT3 g64 + Had + GPTQ at 2.84-2.91 bpw, on both WikiText-2 and C4 (the C4 gap seen at 0.5B was calibration
+  bias). See the last section.
+* Open items (3/6 mix + Had, MR-GPTQ FP4, seeds, A8/KV8, LM-head ECSQ, downstream tasks, 8B) are listed at the end.
 
 ## Setup
 * Models: Qwen/Qwen2.5-0.5B (494 M params; 358 M in block linears; tied 136 M embedding), HuggingFaceTB/SmolLM2-360M
@@ -55,7 +69,7 @@ norms/biases.
 | INT4 g128 RTN | 4.125 | 5.199 | 18.201 |
 | INT4 per-row +GPTQ | 4.017 | 5.121 | 17.969 |
 | INT4 per-row +Had +GPTQ | 4.017 | 5.121 | 13.707 |
-| 3/6 mix g64 +GPTQ (Taalas-style approx) | 3.758 | 4.933 | 15.445 |
+| 3/6 mix g64 +GPTQ (unrotated Taalas-style proxy) | 3.758 | 4.933 | 15.445 |
 | INT3 g64 RTN | 3.297 | 4.600 | 37.108 |
 | INT3 g64 +GPTQ | 3.297 | 4.600 | 16.286 |
 | INT3 g64 +Had +GPTQ | 3.297 | 4.600 | 15.110 |
@@ -133,23 +147,36 @@ Per tensor canonical code; max length 12 used everywhere (cap at 10: < 0.01 bpw 
 Side info: ~4 bits/symbol table + 8 bits/row + 32 bits per tensor.
 
 ## Caveats
-Small models (8 B quantizes much better; gaps may shrink); Qwen 0.5B has strong outliers; in-domain GPTQ calibration
+Small models (an 8 B may quantize better or worse; Llama-3.1-8B quantizes worse than Llama-2; gaps may shrink or grow); Qwen 0.5B has strong outliers; in-domain GPTQ calibration
 (C4 shows ~0.2 bpw bias for the NVFP4 match); fake quant (bf16 activations); non-sequential GPTQ; Taalas scheme is an
-approximation that uses GPTQ (likely better than theirs); single seed (differences < ~0.1 ppl are noise); bits are ROM
+approximation that uses GPTQ and no rotation (the proxy is weaker than INT3 g64 + Had + GPTQ); NVFP4/MXFP4 use RTN; single seed (differences < ~0.1 ppl are noise); bits are ROM
 bits, not area: variable-rate streams need parallel decoders, buffering and synchronization, and the argument applies to
 a ROM-storage architecture (not to the logic-constant RTL in `opentalas/rtl.py`). See `research/hw/REPORT.md` for the
 hardware side.
 
 ## Conclusion
-On both models, entropy-coded uniform scalar quantization after a randomized block-Hadamard rotation, with GPTQ error
-compensation on the same grid, reaches NVFP4 quality at ~3.2 bpw and Taalas-style 3/6-bit quality at ~2.75 bpw,
-i.e. ~30 % / ~27 % fewer weight bits. Roughly two thirds of the gain over the 3/6 mix would also be available to a
-fixed-rate INT3 g64 + Hadamard + GPTQ format (3.30 bpw); variable-length coding adds ~0.4 bpw on top and opens the
-2.3-2.8 bpw range. Recommended OpenTalas weight format: per-input randomized block Hadamard (applied to activations
-online), uniform grid with an 8-bit per-row step, GPTQ (calibrated on broad data), per-tensor canonical Huffman with
-max code length 10-12 and an alphabet of <= 64 symbols; operating point alpha ~0.55-0.67 (2.7-3.0 bpw). Fixed-rate
-INT3 g64 + Hadamard + GPTQ is the fallback if the variable-rate decoder turns out too costly. Validate on a >= 1 B
-model before committing.
+On Qwen2.5-0.5B, SmolLM2-360M and (at scale) Qwen2.5-1.5B, entropy-coded uniform scalar quantization after a randomized
+block-Hadamard rotation, with GPTQ error compensation on the same grid, saves about **0.4 bpw (~12 %) of block-linear weight
+bits against the best fixed-rate rotated GPTQ format (INT3 g64 + Had + GPTQ, 3.30 bpw) at equal perplexity** (2.89-2.91 bpw
+vs 3.30). Against our unrotated GPTQ proxy of Taalas' 3/6-bit mix the saving is ~27 % (2.75 vs 3.76 bpw) and against NVFP4
+with round-to-nearest ~30 % (3.17 vs 4.5 bpw), but roughly two thirds of the gain over the 3/6 proxy is rotation + GPTQ, which
+a fixed-rate INT3 g64 format with the same Hadamard + GPTQ gets without variable-length codes, and INT4 per-row + Had + GPTQ
+(4.02 bpw) already beats NVFP4 RTN. Variable-length coding adds ~0.4 bpw on top and opens the 2.3-2.8 bpw range.
+Recommended OpenTalas weight format: per-input randomized block Hadamard (applied to activations online), uniform grid with
+an 8-bit per-row step, GPTQ (calibrated on broad data), per-tensor canonical Huffman with max code length 10-12 and an
+alphabet of <= 64 symbols; operating point alpha ~0.55-0.67 (2.7-3.0 bpw). Fixed-rate INT3 g64 + Hadamard + GPTQ is the
+fallback if the variable-rate decoder turns out too costly. An 8B at "2.78 bpw" means the block linears; with an 8-bit
+embedding / LM head it is about 3.46 bpw all-in.
+
+## Open items
+* TODO: 3/6 mix **with** Hadamard + GPTQ (the current proxy has no rotation), to see how much of the 27 % survives.
+* TODO: MR-GPTQ NVFP4 / MXFP4 (rotation + GPTQ) baselines, and QTIP / QuIP# at matched bpw.
+* TODO: seeds (>= 3; differences below ~0.1 ppl are noise today) and in-domain calibration controls at 0.5B / 360M.
+* TODO: activation / KV quantisation: weight-ECSQ + static int8 activations + int8 KV cache at >= 1.5B (the hardware
+  arithmetic; all results here use bf16 activations).
+* TODO: ECSQ for the embedding / LM head (kept at 8 bits here, which makes the 8B 3.46 bpw all-in).
+* TODO: downstream tasks (lm-eval zero-shot), not only perplexity.
+* TODO: Llama-3.x 1B / 3B and the 8B itself (the 8B claim is an extrapolation; Llama-3.1-8B quantizes worse than Llama-2).
 
 ## Scale check: Qwen2.5-1.5B
 `big.py` (layer-by-layer evaluation and quantization so a 1.5 B model fits a 4 GB GPU; same quantizers and bit
@@ -199,5 +226,4 @@ Findings:
   +-0.4 %, and the worst single row is <= 1.06x its tensor's mean. A lane needs only ~6 % rate headroom (or a small
   FIFO) to stream rows at a fixed weight rate.
 
-Remaining caveats: still fake quant with bf16 activations, a single seed, and a 1.5 B model (8 B is expected to
-quantize at least as well). The 3/6 mix is our GPTQ approximation of Taalas' scheme.
+Remaining caveats (see Open items): still fake quant with bf16 activations, a single seed, and a 1.5 B model (the 8 B is an extrapolation: Llama-3.1-8B quantizes worse than Llama-2). The 3/6 mix is our unrotated GPTQ approximation of Taalas' scheme, and NVFP4 / MXFP4 are RTN.

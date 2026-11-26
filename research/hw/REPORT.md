@@ -260,7 +260,7 @@ Most of the "53B transistors for 8B params" story is a transistor-count effect, 
 own one-hot model:
 
 1. The storage readout we assume (drive the select lines with bit-plane patterns, b phases per read, ~b-bit throughput
-   per sense amp like a binary ROM) is our proposal, not validated in SPICE or silicon.
+   per sense amp like a binary ROM) is our proposal: it is checked in SKY130 SPICE (`research/circuit`) but not in silicon or at FinFET.
 2. Stacking 7-15 select lines over 2-4 metal layers needs a via stack per cell. That is folded into t_over and may be
    optimistic.
 
