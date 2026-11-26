@@ -1,0 +1,37 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights:  27%|██▋       | 77/290 [00:00<00:00, 708.00it/s]Loading weights:  57%|█████▋    | 166/290 [00:00<00:00, 799.48it/s]Loading weights:  86%|████████▌ | 250/290 [00:00<00:00, 794.78it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 841.82it/s]
+hessians layer 0
+hessians layer 1
+hessians layer 2
+hessians layer 3
+hessians layer 4
+hessians layer 5
+hessians layer 6
+hessians layer 7
+hessians layer 8
+hessians layer 9
+hessians layer 10
+hessians layer 11
+hessians layer 12
+hessians layer 13
+hessians layer 14
+hessians layer 15
+hessians layer 16
+hessians layer 17
+hessians layer 18
+hessians layer 19
+hessians layer 20
+hessians layer 21
+hessians layer 22
+hessians layer 23
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 13764.27it/s]
+== qwen2.5-0.5b ECSQ a=0.470 +Had +GPTQ s1
+   block_bpw=3.212 ent=3.165 emb_bpw=8.018 total_bpw=4.538 ppl=14.204  (49s quant, 41s eval)
+== qwen2.5-0.5b ECSQ a=0.550 +Had +GPTQ s1
+   block_bpw=3.013 ent=2.945 emb_bpw=8.018 total_bpw=4.394 ppl=14.658  (49s quant, 41s eval)
+== qwen2.5-0.5b ECSQ a=0.670 +Had +GPTQ s1
+   block_bpw=2.729 ent=2.673 emb_bpw=8.018 total_bpw=4.188 ppl=15.667  (45s quant, 41s eval)
+== qwen2.5-0.5b INT3 g64 +Had +GPTQ s1
+   block_bpw=3.297 emb_bpw=8.018 total_bpw=4.600 ppl=15.026  (47s quant, 41s eval)
+== qwen2.5-0.5b 3/6-bit mix g64 +Had +GPTQ s1
+   block_bpw=3.758 emb_bpw=8.018 total_bpw=4.933 ppl=14.514  (57s quant, 41s eval)

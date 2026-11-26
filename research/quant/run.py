@@ -412,12 +412,16 @@ def hw_evals(model, rots: dict, modes: list, ppl_fn, calib_fn) -> dict:
     import hwsim
     out = {}
     for mode in modes:
-        am, kv = (mode[:-3], "kv") if mode.endswith("+kv") else (mode, "")
-        sim = hwsim.HWSim(model, rots, mode=am, kv=(kv == "kv"))
+        am, _, kv = mode.partition("+")  # "+kv" (max rule), "+kvmse", "+kvnoq"
+        kvm = {"": False, "kv": True, "kvmse": "mse", "kvnoq": "noq"}[kv]
+        sim = hwsim.HWSim(model, rots, mode=am, kv=kvm)
         t0 = C.now()
         if any(x in am for x in ("static", "mse", "s16")) or kv:
             sim.start_calibration()
             calib_fn(hwsim.N_CAL)
+            if kvm == "mse":  # second pass: per-head MSE over candidate scales below the max
+                sim.kv_pass = 2
+                calib_fn(hwsim.N_CAL)
             sim.finish_calibration()
         sim.install()
         try:

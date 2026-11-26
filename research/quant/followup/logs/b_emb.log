@@ -1,0 +1,14 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 12972.72it/s]
+== qwen2.5-0.5b ECSQ a=0.528 +Had +GPTQ
+   block_bpw=3.070 ent=3.002 emb_bpw=8.018 total_bpw=4.435 ppl=14.500  (45s quant, 41s eval)
+== qwen2.5-0.5b ECSQ a=0.528 +Had +GPTQ | emb ECSQ a=0.55 +Had +GPTQ
+   block_bpw=3.070 ent=3.002 emb_bpw=3.017 total_bpw=3.057 ppl=14.916  (44s quant, 41s eval)
+== qwen2.5-0.5b ECSQ a=0.528 +Had +GPTQ | emb ECSQ a=0.67 +Had +GPTQ
+   block_bpw=3.070 ent=3.002 emb_bpw=2.729 total_bpw=2.978 ppl=15.155  (50s quant, 41s eval)
+== qwen2.5-0.5b ECSQ a=0.528 +Had +GPTQ | emb ECSQ a=0.81 +Had +GPTQ
+   block_bpw=3.070 ent=3.002 emb_bpw=2.455 total_bpw=2.903 ppl=15.446  (45s quant, 41s eval)
+== qwen2.5-0.5b ECSQ a=0.528 +Had +GPTQ | emb ECSQ a=0.55 +GPTQ
+   block_bpw=3.070 ent=3.002 emb_bpw=3.018 total_bpw=3.058 ppl=14.988  (46s quant, 40s eval)
+== qwen2.5-0.5b ECSQ a=0.528 +Had +GPTQ | emb ECSQ a=0.55 +Had RTN
+   block_bpw=3.070 ent=3.002 emb_bpw=3.010 total_bpw=3.055 ppl=17.287  (43s quant, 41s eval)

@@ -15,9 +15,14 @@ base)
     "fp4:fmt=nv,gptq=1,had=1,hb=16,mse=1" "fp4:fmt=mx,gptq=1,had=1,hb=32,mse=1" \
     "affine:bits=4,group=128,gptq=1,had=1" "ecsq:alpha=0.33,gptq=1,had=1" > $OUT/c_base.log 2>&1 ;;
 hw)
+  # KV8 variants on 0.5B first (MSE per-head scales, K/V only); the 1.5B run uses them only if this worked
+  [ -f research/quant/followup/res_hw_kv.json ] || $PY research/quant/run.py --model qwen2.5-0.5b \
+    --results followup/res_hw_kv.json --configs "ecsq:alpha=0.528,gptq=1,had=1" "bf16:ahad=1" \
+    --a8 none+kvmse none+kvnoq dyn+kvmse "mse;down_in=s16+kvmse" > $OUT/b_hw_kv.log 2>&1
+  KVX=""; grep -q Traceback $OUT/b_hw_kv.log || KVX="none+kvmse dyn+kvmse"
   A36=$(alpha "3/6-bit mix g64 +Had +GPTQ"); echo "1.5B alpha matched to 3/6+Had+GPTQ: $A36" >> $OUT/b_alphas.txt
   $B --no-c4 --results followup/res_hw.json --configs "ecsq:alpha=$A36,gptq=1,had=1" "bf16:ahad=1" \
-    --a8 none+kv static "static;down_in=s16+kv" "mse;down_in=s16+kv" dyn+kv \
+    --a8 none+kv static "static;down_in=s16+kv" "mse;down_in=s16+kv" dyn+kv $KVX \
     > $OUT/c_hw.log 2>&1 ;;
 emb)
   E="ecsq:alpha=$(alpha "3/6-bit mix g64 +Had +GPTQ"),gptq=1,had=1"

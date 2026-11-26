@@ -1,0 +1,29 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 16385.99it/s]
+== qwen2.5-0.5b ECSQ a=0.528 +Had +GPTQ
+   hw none+kv: ppl=15.174
+   hw static: ppl=63.248
+   hw static+kv: ppl=71.860
+   hw static;down_in=s16+kv: ppl=16.515
+   hw mse;down_in=s16+kv: ppl=15.587
+   hw dyn: ppl=14.769
+   hw dyn+kv: ppl=15.474
+   block_bpw=3.070 ent=3.002 emb_bpw=8.018 total_bpw=4.435 ppl=14.500  (45s quant, 42s eval)
+== qwen2.5-0.5b BF16
+   hw none+kv: ppl=13.610
+   hw static: ppl=51.093
+   hw static+kv: ppl=60.515
+   hw static;down_in=s16+kv: ppl=14.751
+   hw mse;down_in=s16+kv: ppl=13.966
+   hw dyn: ppl=13.306
+   hw dyn+kv: ppl=13.850
+   block_bpw=16.000 total_bpw=16.000 ppl=13.076  (0s quant, 41s eval)
+== qwen2.5-0.5b 3/6-bit mix g64 +Had +GPTQ
+   hw none+kv: ppl=15.230
+   hw static: ppl=61.789
+   hw static+kv: ppl=73.560
+   hw static;down_in=s16+kv: ppl=16.545
+   hw mse;down_in=s16+kv: ppl=15.630
+   hw dyn: ppl=14.816
+   hw dyn+kv: ppl=15.520
+   block_bpw=3.757 emb_bpw=8.018 total_bpw=4.933 ppl=14.553  (57s quant, 41s eval)

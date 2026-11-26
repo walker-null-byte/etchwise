@@ -16,6 +16,8 @@
 * **KV8** (``kv=True``): K (after RoPE) and V per kv head and Q per layer quantized to int8 with static real scales
   120 / (max * 1.1), the rule of ``opentalas/transformer/program.derive_scales`` (scales fold into multipliers there).
   Softmax, the residual stream and norms stay in floating point (not modeled).
+  ``kv="mse"``: per-head scales c * max / 120 with c in [0.3, 1] chosen to minimize the calibration MSE (clipping
+  allowed); ``kv="noq"``: max rule for K and V only, Q stays bf16.
 
 Calibration statistics are taken from the weight-quantized model with bf16 activations on 16 x 2048 calibration
 tokens (the calibration set of the current seed).
@@ -73,11 +75,29 @@ def fq_dyn(x):
     return fq(x, s)
 
 
+KV_C = torch.linspace(0.3, 1.0, 15)
+
+
+def _kv_sse(x, amax):
+    """[n_c, heads] calibration SSE of int8 fake quant at scales c * amax / 120 (x [b, h, s, d], amax [h])."""
+    out = []
+    for c in KV_C.tolist():
+        sc = (amax.clamp(min=1e-6) * c / 120.0)[None, :, None, None]
+        out.append(((fq(x, sc) - x) ** 2).sum(dim=(0, 2, 3)).double())
+    return torch.stack(out)
+
+
 def _sdpa_kv8(module, query, key, value, attention_mask, **kw):
     sim = STATE["sim"]
     if sim is not None and sim.kv:
         li = module.layer_idx
-        if sim.calibrating:
+        if sim.calibrating and sim.kv == "mse" and li in sim.kmax and sim.kv_pass == 2:
+            k, v, q = key.detach().float(), value.detach().float(), query.detach().float()
+            sim.ksse[li] = sim.ksse.get(li, 0) + _kv_sse(k, sim.kmax[li])
+            sim.vsse[li] = sim.vsse.get(li, 0) + _kv_sse(v, sim.vmax[li])
+            qa = torch.full((q.shape[1],), sim.qmax[li], device=q.device)
+            sim.qsse[li] = sim.qsse.get(li, 0) + _kv_sse(q, qa).sum(1)
+        elif sim.calibrating:
             sim.kmax[li] = torch.maximum(sim.kmax.get(li, torch.zeros_like(key[0, :, 0, 0]).float()),
                                          key.detach().abs().float().amax(dim=(0, 2, 3)))
             sim.vmax[li] = torch.maximum(sim.vmax.get(li, torch.zeros_like(value[0, :, 0, 0]).float()),
@@ -87,7 +107,8 @@ def _sdpa_kv8(module, query, key, value, attention_mask, **kw):
             ks, vs = sim.kscale[li][None, :, None, None], sim.vscale[li][None, :, None, None]
             key = fq(key.float(), ks).to(key.dtype)
             value = fq(value.float(), vs).to(value.dtype)
-            query = fq(query.float(), sim.qscale[li]).to(query.dtype)
+            if sim.kv != "noq":
+                query = fq(query.float(), sim.qscale[li]).to(query.dtype)
     return _ORIG_SDPA(module, query, key, value, attention_mask, **kw)
 
 
@@ -110,6 +131,7 @@ class HWSim:
         self.amax, self.sse, self.scale = {}, {}, {}
         self.kmax, self.vmax, self.qmax = {}, {}, {}
         self.kscale, self.vscale, self.qscale = {}, {}, {}
+        self.ksse, self.vsse, self.qsse, self.kv_pass = {}, {}, {}, 1
         self.handles = []
 
     # ------------------------------------------------------------ module enumeration
@@ -163,6 +185,14 @@ class HWSim:
                 self.scale[key] = 2.0 ** EXPS[int(torch.argmin(self.sse[key]))]
         if self.kv:
             for li in self.kmax:
+                if self.kv == "mse":
+                    ck = KV_C.to(self.dev)[self.ksse[li].argmin(0)]
+                    cv = KV_C.to(self.dev)[self.vsse[li].argmin(0)]
+                    cq = float(KV_C[int(self.qsse[li].argmin())])
+                    self.kscale[li] = (self.kmax[li].clamp(min=1e-6) * ck / 120.0).to(self.dev)
+                    self.vscale[li] = (self.vmax[li].clamp(min=1e-6) * cv / 120.0).to(self.dev)
+                    self.qscale[li] = max(self.qmax[li], 1e-6) * cq / 120.0
+                    continue
                 self.kscale[li] = (self.kmax[li].clamp(min=1e-6) * KV_MARGIN / 120.0).to(self.dev)
                 self.vscale[li] = (self.vmax[li].clamp(min=1e-6) * KV_MARGIN / 120.0).to(self.dev)
                 self.qscale[li] = max(self.qmax[li], 1e-6) * KV_MARGIN / 120.0

@@ -14,3 +14,7 @@ MALLOC_ARENA_MAX=2 .venv/bin/python research/quant/big.py --results followup/res
   --configs "vq2:b=6,gptq=1,had=1" > "$D/logs/c_vq.log" 2>&1
 MALLOC_ARENA_MAX=2 .venv/bin/python research/quant/big.py --results followup/res_baselines.json \
   --configs "ecsq:alpha=0.28,gptq=1,had=1" > "$D/logs/c_ecsq028.log" 2>&1
+# KV8 variants (MSE per-head scales; K/V only) at the 3/6-matched point, 0.5B
+.venv/bin/python research/quant/run.py --model qwen2.5-0.5b --results followup/res_hw_kv.json \
+  --configs "ecsq:alpha=0.528,gptq=1,had=1" "bf16:ahad=1" \
+  --a8 none+kvmse none+kvnoq dyn+kvmse "mse;down_in=s16+kvmse" > "$D/logs/b_hw_kv.log" 2>&1
