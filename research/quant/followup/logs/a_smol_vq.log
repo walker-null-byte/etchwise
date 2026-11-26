@@ -1,0 +1,4 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights:  27%|██▋       | 79/290 [00:00<00:00, 747.78it/s]Loading weights:  67%|██████▋   | 193/290 [00:00<00:00, 939.43it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 984.63it/s]
+== smollm2-360m VQ2 b=6 +Had +GPTQ
+   block_bpw=3.009 emb_bpw=8.017 total_bpw=3.664 ppl=17.040  (119s quant, 35s eval)

@@ -1,0 +1,33 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/338 [00:00<?, ?it/s]Loading weights: 100%|██████████| 338/338 [00:00<00:00, 12738.68it/s]
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 24446.40it/s]
+== qwen2.5-1.5b VQ2 b=6 +Had +GPTQ
+  quant layer 0
+  quant layer 1
+  quant layer 2
+  quant layer 3
+  quant layer 4
+  quant layer 5
+  quant layer 6
+  quant layer 7
+  quant layer 8
+  quant layer 9
+  quant layer 10
+  quant layer 11
+  quant layer 12
+  quant layer 13
+  quant layer 14
+  quant layer 15
+  quant layer 16
+  quant layer 17
+  quant layer 18
+  quant layer 19
+  quant layer 20
+  quant layer 21
+  quant layer 22
+  quant layer 23
+  quant layer 24
+  quant layer 25
+  quant layer 26
+  quant layer 27
+   block_bpw=3.004 total_bpw=3.762 ppl=10.166 c4=16.105 (218s quant, 194s eval)

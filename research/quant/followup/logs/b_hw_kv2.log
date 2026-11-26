@@ -1,0 +1,7 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights:  36%|███▌      | 104/290 [00:00<00:00, 1034.88it/s]Loading weights:  73%|███████▎  | 211/290 [00:00<00:00, 1042.49it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 1123.41it/s]
+== qwen2.5-0.5b ECSQ a=0.528 +Had +GPTQ
+   hw none+kvch: ppl=14.646
+   hw dyn+kvch: ppl=14.933
+   hw mse;down_in=s16+kvch: ppl=15.039
+   block_bpw=3.070 ent=3.002 emb_bpw=8.018 total_bpw=4.435 ppl=14.500  (46s quant, 42s eval)

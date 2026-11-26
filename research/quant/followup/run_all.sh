@@ -37,3 +37,5 @@ MALLOC_ARENA_MAX=2 .venv/bin/python research/quant/big.py --no-c4 --results foll
   "ecsq:alpha=0.39,gptq=1,had=1,ealpha=0.55,egptq=1,ehad=1" > "$D/logs/b_emb2.log" 2>&1
 MALLOC_ARENA_MAX=2 .venv/bin/python research/quant/big.py --no-c4 --results followup/res_emb.json --configs \
   "ecsq:alpha=0.47,gptq=1,had=1,ealpha=0.55,egptq=1,ehad=1" > "$D/logs/c_emb2.log" 2>&1
+MALLOC_ARENA_MAX=2 .venv/bin/python research/quant/big.py --no-c4 --results followup/res_hw_kv2.json \
+  --configs "ecsq:alpha=0.527,gptq=1,had=1" --a8 none+kvch dyn+kvch "mse;down_in=s16+kvch" > "$D/logs/c_hw_kv2.log" 2>&1

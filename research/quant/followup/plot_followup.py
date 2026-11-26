@@ -33,14 +33,15 @@ def main():
         c = c[(c[:, 0] >= 2.2) & (c[:, 0] <= 4.0)]
         ax.plot(c[:, 0], c[:, 1], color=ECSQ_COL, lw=2, marker="o", ms=7, markeredgecolor="white",
                 markeredgewidth=1, label="ECSQ +Had +GPTQ (variable rate)")
-        fr = A.frontier(rs, model)
+        fr = [r for r in A.frontier(rs, model) if r["block_bpw"] >= 2.4]
         fx = np.array([(r["block_bpw"], r["ppl"]) for r in fr])
         ax.step(fx[:, 0], fx[:, 1], where="post", color=FRONT_COL, lw=1.2, alpha=0.5)
         ax.plot(fx[:, 0], fx[:, 1], ls="none", marker="s", ms=8, color=FRONT_COL, markeredgecolor="white",
                 markeredgewidth=1, label="best fixed-rate formats (Pareto frontier)")
-        for r in fr:
+        for k, r in enumerate(fr):
             ax.annotate(r["label"].replace(" +Had", "+H").replace(" +GPTQ", "+G"), (r["block_bpw"], r["ppl"]),
-                        textcoords="offset points", xytext=(6, 3), fontsize=7, color=INK)
+                        textcoords="offset points", xytext=(4, 6) if k % 2 else (4, -12), fontsize=7, color=INK,
+                        ha="left")
         for r in rs:
             if r["model"] == model and r["label"] in SHOW and r not in fr:
                 ax.plot(r["block_bpw"], r["ppl"], marker="D", ms=6, ls="none", color=MUTED)

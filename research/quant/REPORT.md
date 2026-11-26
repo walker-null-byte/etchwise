@@ -4,30 +4,68 @@ ECSQ (randomized Hadamard + uniform grid + GPTQ + per-tensor Huffman) vs NVFP4 /
 unrotated GPTQ proxy of Taalas' 3/6-bit scheme. Qwen2.5-0.5B (main) and SmolLM2-360M (cross-check). Nov 2026.
 
 ## TL;DR
-* **Headline: entropy-coded ECSQ (randomized Hadamard + uniform grid + GPTQ + per-tensor Huffman) saves about 0.4 bpw
-  (~12 %) on the block linears against the best fixed-rate rotated GPTQ format we measured, INT3 g64 + Had + GPTQ (3.30
-  bpw), at equal perplexity.** ECSQ matches that format at 2.89 bpw (Qwen2.5-0.5B and SmolLM2-360M, WikiText-2) and 2.91 bpw
-  (Qwen2.5-1.5B; 2.84 on C4). This is the fair number, and it is what the 0.4 bpw of Huffman coding versus a fixed-rate code
-  buys once rotation and GPTQ are held equal.
-* Against weaker baselines the gap is larger, but those comparisons are not claims about the best alternative:
-  * **vs our unrotated GPTQ proxy of Taalas' 3/6-bit scheme (3.76 bpw; the scheme itself is not public):** ECSQ matches its
-    quality at ~2.75 bpw (2.74-2.78), i.e. ~27 % fewer bits. The proxy has no Hadamard rotation, and fixed-rate INT3 g64 +
-    Had + GPTQ (3.30 bpw) already beats it on all three models (ppl 15.11 vs 15.45, 13.71 vs 14.36, 10.25 vs 10.50), so most
-    of that gap is rotation, not entropy coding.
-  * **vs NVFP4 with round-to-nearest (RTN, 4.5 bpw):** ECSQ matches its quality at ~3.17 bpw (3.16-3.21; on C4 at 0.5B ~3.37
-    because GPTQ was calibrated on WikiText). NVFP4 with rotation + GPTQ (MR-GPTQ) was not measured, and INT4 per-row + Had +
-    GPTQ (4.02 bpw) already beats NVFP4 RTN at lower bpw.
-* Entropy coding adds **0.33-0.41 bpw** of savings at 3-bit quality and makes 2.25-2.75 bpw usable (fixed-rate INT2 g64 +Had
-  +GPTQ: ppl 48.8 at 2.28 bpw vs ECSQ 21.0 at 2.27).
-* GPTQ is the most important ingredient; Hadamard matters a lot on SmolLM2 and, on Qwen, is needed unless the code alphabet is
-  allowed to grow to ~120 symbols.
-* Decoder: per-tensor canonical Huffman, <= 44-53 symbols used, max code length 12 (10 costs < 0.01 bpw).
-* **All numbers are block-linear bpw.** The embedding / LM head are 8-bit RTN in every row: for Llama-3.1-8B that is block
-  linears 2.78 bpw but about **3.46 bpw all-in** (ROM bits / parameters, including 8-bit embedding / LM head and bf16 norms).
-* **Scale check (Qwen2.5-1.5B, broad C4+WikiText calibration): holds.** 3/6-mix quality at 2.70-2.74 bpw, NVFP4 RTN at
-  3.17-3.21 bpw, INT3 g64 + Had + GPTQ at 2.84-2.91 bpw, on both WikiText-2 and C4 (the C4 gap seen at 0.5B was calibration
-  bias). See the last section.
-* Open items (3/6 mix + Had, MR-GPTQ FP4, seeds, A8/KV8, LM-head ECSQ, downstream tasks, 8B) are listed at the end.
+Updated after the review follow-up runs (last section). Numbers are block-linear bpw unless marked all-in.
+
+**Headline.** Against the best fixed-rate *scalar* format at the same quality, entropy-coded ECSQ saves 0.33-0.57
+bpw (9-16 %). The comparison format is rotated GPTQ with INT3 or INT4 groups, or NVFP4 / MXFP4 with rotation + GPTQ.
+This holds on Qwen2.5-0.5B, SmolLM2-360M and Qwen2.5-1.5B at 3-bit and at 4-bit quality.
+
+| fixed-rate format | bpw | ECSQ bpw to match: Qwen 0.5B / SmolLM2 / Qwen 1.5B |
+|---|---:|---|
+| INT3 g64 + Had + GPTQ | 3.30 | 2.889 ± 0.017 / 2.89 / 2.912 ± 0.009 (3 seeds) |
+| INT4 g128 + Had + GPTQ | 4.16 | 3.76 / - / 3.75 |
+| NVFP4 + Had + GPTQ (MR-GPTQ-style) | 4.5 | 3.79 / 3.67 / 3.91 (-0.59 to -0.83 bpw) |
+
+**Fixed-rate 2-D VQ nearly closes the gap on Qwen, but not on SmolLM2.**
+- VQ2 + Had + GPTQ (6 bits per pair, 64-entry codebook) at 3.0 bpw is only 0.08 / 0.04 bpw worse than ECSQ on
+  Qwen 0.5B / 1.5B.
+- On SmolLM2 it is far worse: ECSQ matches it at 2.42 bpw.
+- So on Qwen, most of the gain over scalar fixed-rate grids is available without variable-length codes, if a
+  codebook decoder is acceptable.
+
+**The rotated 3/6-bit Taalas proxy (3.76 bpw) is a much stronger baseline than the unrotated one.**
+- Its ppl is 14.55 / 12.87 / 10.03, against 15.45 / 14.36 / 10.50 unrotated.
+- ECSQ matches it at 3.063 ± 0.017 / 3.16 / 3.048 ± 0.018 bpw, i.e. -0.6 to -0.7 bpw (16-19 %), not the
+  earlier ~27 %.
+- But INT3 g32 + Had + GPTQ (3.59 bpw) is about as good as the 3/6 mix, so the gain over the best fixed-rate format
+  at that quality is about 0.57 bpw.
+- **Use ≈ -0.4 bpw (≈ 12 %) vs the best fixed-rate rotated GPTQ format as the headline**, as the review asked.
+
+**Against weaker baselines** (references only):
+- NVFP4 RTN: matched at 3.13-3.17 bpw.
+- The unrotated 3/6 proxy: matched at 2.74-2.78 bpw.
+
+**Seeds (3 draws of calibration set and Hadamard signs).** The ppl std is 0.03-0.06, so the bits-to-match numbers
+vary by ≤ 0.02 bpw.
+
+**Downstream (zero-shot ARC-e/c, HellaSwag, PIQA, WinoGrande).**
+- At equal perplexity, ECSQ is within the paired stderr (about 0.5-1 points) of the fixed-rate formats.
+- On Qwen 0.5B, all ~3-bit formats lose 1.5-3.5 points of mean accuracy against BF16.
+- See TASKS_TLDR.
+
+**Hardware arithmetic (W + int8 activations + int8 KV, at the 3/6-matched ECSQ point).**
+- Static per-tensor power-of-two A8 with the RTL's max rule is unusable: ppl ×4.4 on 0.5B, ×1.7 on 1.5B. Almost all
+  of the damage comes from the down_proj input (massive activations).
+- With an int16 down_proj input and MSE-chosen power-of-two scales elsewhere, A8 + KV8 costs +7.5 % ppl on both
+  models.
+- Dynamic per-token power-of-two A8 alone costs +1.9 % (0.5B).
+- **The int8 KV cache (static per-head scales) is now the largest single cost: +2.8-5.1 % ppl** (best: MSE-chosen
+  scales on 1.5B, or Q left in bf16 on 0.5B).
+- The RTL needs a wider down_proj input path and a better KV scheme before the weight-only numbers can be quoted for
+  the chip.
+
+**Embedding / LM head (C2).**
+- ECSQ + Had + GPTQ on the tied embedding at alpha 0.55: 3.0 bpw instead of 8, at +2-3 % ppl.
+- That brings all-in bpw from 4.44 to 3.06 (0.5B) and from 3.82 to 3.06 (1.5B).
+- GPTQ is essential here: RTN at the same rate costs +19 %.
+- Recommended all-in operating point: see EMB_TLDR.
+
+**Other results from the original study (unchanged):**
+- Entropy coding makes 2.25-2.75 bpw usable.
+- GPTQ is the most important ingredient.
+- Decoder: per-tensor canonical Huffman, ≤ 64 symbols, max code length 12.
+
+**Still open:** 8B (cloud kit ready, not run), Llama-family models, QTIP / QuIP# baselines. See Open items.
 
 ## Setup
 * Models: Qwen/Qwen2.5-0.5B (494 M params; 358 M in block linears; tied 136 M embedding), HuggingFaceTB/SmolLM2-360M
@@ -169,14 +207,28 @@ fallback if the variable-rate decoder turns out too costly. An 8B at "2.78 bpw" 
 embedding / LM head it is about 3.46 bpw all-in.
 
 ## Open items
-* TODO: 3/6 mix **with** Hadamard + GPTQ (the current proxy has no rotation), to see how much of the 27 % survives.
-* TODO: MR-GPTQ NVFP4 / MXFP4 (rotation + GPTQ) baselines, and QTIP / QuIP# at matched bpw.
-* TODO: seeds (>= 3; differences below ~0.1 ppl are noise today) and in-domain calibration controls at 0.5B / 360M.
-* TODO: activation / KV quantisation: weight-ECSQ + static int8 activations + int8 KV cache at >= 1.5B (the hardware
-  arithmetic; all results here use bf16 activations).
-* TODO: ECSQ for the embedding / LM head (kept at 8 bits here, which makes the 8B 3.46 bpw all-in).
-* TODO: downstream tasks (lm-eval zero-shot), not only perplexity.
-* TODO: Llama-3.x 1B / 3B and the 8B itself (the 8B claim is an extrapolation; Llama-3.1-8B quantizes worse than Llama-2).
+Done in the review follow-up (last section):
+- 3/6 mix + Had + GPTQ;
+- MR-GPTQ-style NVFP4 / MXFP4;
+- 3 seeds;
+- weight-ECSQ + A8 + KV8 at 0.5B and 1.5B;
+- LM-head ECSQ;
+- zero-shot tasks.
+
+Still open:
+* **8B.** `cloud8b/` runs the key subset on Qwen2.5-7B and Llama-3.1-8B. It needs about 8 A100-hours and has not
+  been run. The 8B claim is still an extrapolation, and Llama-3.1-8B is known to quantize worse than Llama-2.
+* **Llama-family models.** Llama-3.2-1B / 3B, the Llama-3.x architecture at small scale.
+* **QTIP / QuIP# at matched bpw.** These are trellis and lattice codebooks, fixed-rate. Fixed-rate 2-D VQ already
+  comes within 0.04-0.08 bpw of ECSQ on Qwen, so a stronger vector codebook could match or beat ECSQ there. This is
+  the most important missing baseline.
+* **Activation path in the RTL.**
+  - Make the down_proj input wider (int16) or give it per-token dynamic scaling. Static int8 fails there.
+  - Use a better KV8 scheme (per-channel K, or calibrated clipping). KV8 costs 3-5 % ppl now.
+  - Make GPTQ / calibration aware of activation quantization.
+  - Model softmax, norm and residual precision, which the simulation leaves in floating point.
+* **Calibration control.** In-domain calibration at 0.5B / 360M: 0.5B uses WikiText-only calibration. C4 numbers are
+  in the tables.
 
 ## Scale check: Qwen2.5-1.5B
 `big.py` (layer-by-layer evaluation and quantization so a 1.5 B model fits a 4 GB GPU; same quantizers and bit
@@ -227,3 +279,257 @@ Findings:
   FIFO) to stream rows at a fixed weight rate.
 
 Remaining caveats (see Open items): still fake quant with bf16 activations, a single seed, and a 1.5 B model (the 8 B is an extrapolation: Llama-3.1-8B quantizes worse than Llama-2). The 3/6 mix is our unrotated GPTQ approximation of Taalas' scheme, and NVFP4 / MXFP4 are RTN.
+
+## Review follow-up experiments
+Runs requested by the independent review (`research/review/REVIEW.md`: C1, C2, M2, M4 and "needed for (a)").
+
+**Code.**
+- `run.py` / `big.py`: new methods and options:
+  - `fp4:` MR-GPTQ-style FP4;
+  - `mix36:had=1`;
+  - `ealpha=` LM-head ECSQ;
+  - `--seed`, `--a8`, `--tasks`.
+- `hwsim.py`: A8 / KV8 simulation.
+- `tasks.py`: zero-shot scorer.
+- `followup/`:
+  - queues `stage_a.sh`, `stage_b.sh`, `stage_c.sh`, `run_all.sh`;
+  - logs and results `res_*.json`;
+  - `analyze.py`, which prints every table below;
+  - `plot_followup.py`;
+  - `fair_baselines.png`.
+- `cloud8b/`: the 8B kit.
+
+The same Hessians, calibration sets and GPTQ settings as the original study are used throughout:
+- 0.5B / 360M: WikiText-2 train;
+- 1.5B: C4 + WikiText-2.
+
+The laptop GPU ran at 85-94 °C for much of the session, with eval up to 4x slower. Some parts were therefore
+reduced; see the end.
+
+![fair baselines](followup/fair_baselines.png)
+
+### C1: fair fixed-rate baselines and bits to match
+New fixed-rate baselines, all with Hadamard + GPTQ on the same Hessians:
+* **3/6-bit mix g64 + Had + GPTQ.** The rotated Taalas proxy. The sensitivity ranking is done after the same
+  rotation; 15-20 % of the weights are at 6 bit.
+* **NVFP4 / MXFP4 + Had + GPTQ (MR-GPTQ-style).**
+  - Rotation: a randomized block Hadamard of the group size (16 / 32), or our default 128 / 256 block.
+  - Static block scales come from the rotated weights. Plain = amax rule. `mse` = best block MSE among 13 E4M3
+    scales from 0.70 to 1.00 × amax/6 (NVFP4), or among 2^(k-1..k+1) (MXFP4).
+  - GPTQ then runs on the E2M1 grid. Bits are unchanged: 4.5 / 4.25.
+  - Ablations on 0.5B, ppl:
+
+    | NVFP4 variant | ppl |
+    |---|---:|
+    | RTN | 14.39 |
+    | + Had16 (RTN) | 14.82 |
+    | + GPTQ, no Had | 13.68 |
+    | + Had16 + GPTQ | 13.57 |
+    | + Had128/256 + GPTQ | 13.56 |
+    | + Had16 + GPTQ + mse | 13.52 |
+
+    The best MXFP4 variant (+ Had32 + GPTQ + mse) gives 13.68.
+* **INT3 g32 / g128 and INT4 g128 + Had + GPTQ.** These fill in the scalar frontier.
+* **VQ2 b=6 + Had + GPTQ** on SmolLM2 and 1.5B. It was measured only on 0.5B before.
+* **ECSQ alpha 0.47 / 0.33 / 0.28.** These extend the ECSQ curve to 3.2-3.94 bpw, so no target needs extrapolation.
+
+ECSQ bits needed to match each fixed-rate format, WikiText-2. Formats in bold are on the fixed-rate Pareto frontier
+(no other fixed-rate format is both smaller and better).
+
+| model | fixed-rate format | bpw | ppl | ECSQ bpw | saving |
+|---|---|---:|---:|---:|---:|
+| Qwen2.5-0.5B | NVFP4 RTN | 4.50 | 14.387 | 3.13 | -1.37 (-31 %) |
+| Qwen2.5-0.5B | **NVFP4 +Had16 +GPTQ mse** | 4.50 | 13.520 | 3.79 | -0.71 (-16 %) |
+| Qwen2.5-0.5B | MXFP4 +Had32 +GPTQ mse | 4.25 | 13.684 | 3.61 | -0.64 (-15 %) |
+| Qwen2.5-0.5B | **INT4 g128 +Had +GPTQ** | 4.16 | 13.533 | 3.76 | -0.39 (-9 %) |
+| Qwen2.5-0.5B | **INT4 per-row +Had +GPTQ** | 4.02 | 13.707 | 3.59 | -0.43 (-11 %) |
+| Qwen2.5-0.5B | 3/6-bit mix g64 +GPTQ | 3.76 | 15.445 | 2.78 | -0.97 (-26 %) |
+| Qwen2.5-0.5B | **3/6-bit mix g64 +Had +GPTQ** | 3.76 | 14.553 | 3.07 | -0.69 (-18 %) |
+| Qwen2.5-0.5B | **INT3 g32 +Had +GPTQ** | 3.59 | 14.690 | 3.02 | -0.57 (-16 %) |
+| Qwen2.5-0.5B | INT3 g64 +Had +GPTQ | 3.30 | 15.110 | 2.89 | -0.41 (-12 %) |
+| Qwen2.5-0.5B | INT3 g128 +Had +GPTQ | 3.15 | 15.366 | 2.81 | -0.34 (-11 %) |
+| Qwen2.5-0.5B | INT3 per-row +Had +GPTQ | 3.02 | 15.956 | 2.68 | -0.34 (-11 %) |
+| Qwen2.5-0.5B | **VQ2 b=6 +Had +GPTQ** | 3.01 | 14.989 | 2.92 | -0.08 (-3 %) |
+| Qwen2.5-0.5B | **VQ2 b=5 +Had +GPTQ** | 2.51 | 17.940 | 2.43 | -0.08 (-3 %) |
+| SmolLM2-360M | NVFP4 RTN | 4.50 | 12.859 | 3.16 | -1.34 (-30 %) |
+| SmolLM2-360M | **NVFP4 +Had16 +GPTQ mse** | 4.50 | 12.025 | 3.67 | -0.83 (-18 %) |
+| SmolLM2-360M | MXFP4 +Had32 +GPTQ mse | 4.25 | 12.273 | 3.44 | -0.81 (-19 %) |
+| SmolLM2-360M | **INT4 per-row +Had +GPTQ** | 4.02 | 12.146 | 3.55 | -0.47 (-12 %) |
+| SmolLM2-360M | 3/6-bit mix g64 +GPTQ | 3.77 | 14.361 | 2.72 | -1.05 (-28 %) |
+| SmolLM2-360M | **3/6-bit mix g64 +Had +GPTQ** | 3.77 | 12.874 | 3.16 | -0.61 (-16 %) |
+| SmolLM2-360M | **INT3 g64 +Had +GPTQ** | 3.30 | 13.708 | 2.89 | -0.40 (-12 %) |
+| SmolLM2-360M | **INT3 per-row +Had +GPTQ** | 3.02 | 14.586 | 2.69 | -0.33 (-11 %) |
+| SmolLM2-360M | **VQ2 b=6 +Had +GPTQ** | 3.01 | 17.040 | 2.42 | -0.59 (-20 %) |
+| SmolLM2-360M | **VQ2 b=5 +Had +GPTQ** | 2.51 | 21.119 | 2.26 | -0.24 (-10 %) |
+| Qwen2.5-1.5B | NVFP4 RTN | 4.50 | 9.903 | 3.17 | -1.33 (-30 %) |
+| Qwen2.5-1.5B | **NVFP4 +Had16 +GPTQ mse** | 4.50 | 9.462 | 3.91 | -0.59 (-13 %) |
+| Qwen2.5-1.5B | MXFP4 +Had32 +GPTQ mse | 4.25 | 9.578 | 3.58 | -0.67 (-16 %) |
+| Qwen2.5-1.5B | **INT4 g128 +Had +GPTQ** | 4.16 | 9.517 | 3.75 | -0.41 (-10 %) |
+| Qwen2.5-1.5B | **INT4 per-row +Had +GPTQ** | 4.01 | 9.603 | 3.52 | -0.49 (-12 %) |
+| Qwen2.5-1.5B | **3/6-bit mix g64 +Had +GPTQ** | 3.77 | 10.033 | 3.07 | -0.70 (-19 %) |
+| Qwen2.5-1.5B | 3/6-bit mix g64 +GPTQ | 3.76 | 10.498 | 2.74 | -1.02 (-27 %) |
+| Qwen2.5-1.5B | INT3 g64 +Had +GPTQ | 3.30 | 10.249 | 2.91 | -0.39 (-12 %) |
+| Qwen2.5-1.5B | **VQ2 b=6 +Had +GPTQ** | 3.00 | 10.166 | 2.97 | -0.04 (-1 %) |
+
+On C4 validation (1.5B; broad calibration), the savings are similar or slightly larger:
+
+| fixed-rate format (1.5B) | ECSQ bpw to match on C4 | saving |
+|---|---:|---:|
+| NVFP4 + Had16 + GPTQ mse | 3.69 | -0.81 |
+| INT4 g128 + Had + GPTQ | 3.66 | -0.49 |
+| 3/6 + Had + GPTQ | 2.99 | -0.78 |
+| INT3 g64 + Had + GPTQ | 2.84 | -0.46 |
+| VQ2 b=6 + Had + GPTQ | 2.87 | -0.13 |
+
+Reading:
+* **Rotation + GPTQ fixes most of the old baselines.** 3/6 + Had beats the unrotated proxy by 0.9 / 1.5 / 0.47 ppl,
+  and MR-GPTQ NVFP4 beats NVFP4 RTN by 0.87 / 0.83 / 0.44.
+* **ECSQ's margin over the best scalar fixed-rate format** is 0.33-0.57 bpw (9-16 %) at every quality level
+  measured, about 2.7 to 4 bpw.
+* **Against fixed-rate 2-D VQ + Had + GPTQ the margin is model dependent:**
+  - 0.04-0.08 bpw (1-3 %) on Qwen 0.5B / 1.5B;
+  - but VQ is much worse on SmolLM2: at 3.0 bpw it gives ppl 17.0, against 13.3 for ECSQ.
+* **The variable-length code is not the only way to get the gain.** A small fixed-rate vector codebook gets most of
+  it on Qwen. QTIP / QuIP#-style trellis or lattice codebooks were not run and could do better still.
+
+### M4: seeds
+Three seeds: 0 = the original study, 1 and 2 = new. Each seed redraws the calibration set (random WikiText-2
+windows; for 1.5B, also the C4 documents) and all Hadamard signs. The Hessians are recomputed for each seed.
+
+Qwen2.5-0.5B (seeds 0, 1, 2):
+
+| method | bpw | ppl mean ± std | per seed |
+|---|---:|---:|---|
+| ECSQ a=0.470 +Had +GPTQ | 3.212 | 14.189 ± 0.034 | 14.150 / 14.204 / 14.213 |
+| ECSQ a=0.550 +Had +GPTQ | 3.013 | 14.673 ± 0.034 | 14.711 / 14.658 / 14.649 |
+| ECSQ a=0.670 +Had +GPTQ | 2.729 | 15.654 ± 0.026 | 15.624 / 15.667 / 15.671 |
+| INT3 g64 +Had +GPTQ | 3.297 | 15.092 ± 0.060 | 15.110 / 15.026 / 15.141 |
+| 3/6-bit mix g64 +Had +GPTQ | 3.767 | 14.549 ± 0.034 | 14.553 / 14.514 / 14.581 |
+| ECSQ bpw to match INT3 g64 +Had +GPTQ (3.30) | | **2.889 ± 0.017** | 2.887 / 2.908 / 2.874 |
+| ECSQ bpw to match 3/6-bit mix g64 +Had +GPTQ (3.76) | | **3.063 ± 0.017** | 3.068 / 3.076 / 3.044 |
+
+Qwen2.5-1.5B (seeds 0, 1, 2):
+
+| method | bpw | ppl mean ± std | per seed |
+|---|---:|---:|---|
+| ECSQ a=0.550 +Had +GPTQ | 3.010 | 10.084 ± 0.028 | 10.108 / 10.053 / 10.093 |
+| ECSQ a=0.670 +Had +GPTQ | 2.724 | 10.540 ± 0.035 | 10.522 / 10.516 / 10.580 |
+| INT3 g64 +Had +GPTQ | 3.297 | 10.238 ± 0.039 | 10.249 / 10.194 / 10.270 |
+| 3/6-bit mix g64 +Had +GPTQ | 3.765 | 10.028 ± 0.029 | 10.033 / 9.998 / 10.055 |
+| ECSQ bpw to match INT3 g64 +Had +GPTQ (3.30) | | **2.912 ± 0.009** | 2.911 / 2.921 / 2.904 |
+| ECSQ bpw to match 3/6-bit mix g64 +Had +GPTQ (3.77) | | **3.048 ± 0.018** | 3.068 / 3.045 / 3.033 |
+
+- The seed-to-seed std is 0.03-0.06 ppl, roughly 0.2-0.4 %.
+- The bits-to-match numbers move by ≤ 0.02 bpw.
+- The ECSQ advantage is therefore far outside seed noise:
+  - 0.41 ± 0.02 bpw vs INT3 g64 + Had + GPTQ;
+  - 0.69-0.72 ± 0.02 bpw vs the rotated 3/6 mix.
+- On 1.5B, seeds 1 and 2 have no alpha = 0.47 point, so their 3/6 match is extrapolated by ≤ 0.03 bpw from the
+  0.55 / 0.67 slope.
+
+### M2: hardware arithmetic (A8 / KV8)
+`hwsim.py` puts forward pre-hooks on every linear (q/k/v, o, gate/up, down and the LM head):
+- The input is rotated with the same Hadamard as the stored weights and fake-quantized to int8, then rotated back.
+  This is exactly Q8(x R) · Q(W R)^T.
+- The attention function quantizes Q, K (after RoPE) and V.
+
+Calibration uses 16 × 2048 calibration tokens on the weight-quantized model.
+
+Modes:
+- `static`: the RTL compiler's rule, 2^ceil(log2(1.15 · max / 127)) per tensor, never clipping.
+- `mse`: the power-of-two scale with the smallest calibration MSE.
+- `s16`: the static rule with int16 codes.
+- `dyn`: per-token dynamic power of two.
+- `kv`: the RTL's per-kv-head static scale 120 / (1.1 · max) for K and V, per-layer for Q.
+- `kvmse`: per-head scale c · max / 120, with c chosen by MSE.
+- `kvnoq`: K, V only.
+- `kvch`: per-channel K scale shared by RoPE pairs, which can be folded into Q.
+
+Softmax, norms and the residual stream stay in floating point. WikiText-2 ppl:
+
+HW_TABLE
+
+Per-site diagnosis (BF16 weights + rotation, 8 eval chunks, 0.5B), each site alone with the static rule:
+
+| site | ppl |
+|---|---:|
+| none (bf16) | 11.59 |
+| attn_in | 11.62 |
+| o_in | 11.62 |
+| mlp_in | 11.63 |
+| LM-head input | 12.40 |
+| down_proj input | 38.42 |
+
+Rotated calibration maxima of the down_proj input reach about 105 (layers 2 and 21), far above the typical value.
+
+Findings:
+* **The RTL's static int8 rule cannot be used as is.** The down_proj input needs int16 codes (or a per-token scale),
+  and the LM-head input needs an MSE / clipping scale.
+* With those two fixes, A8 + KV8 costs +7.5 % ppl at the 3/6-matched point on both models.
+* Dynamic per-token A8 + KV8 costs +6.7 % (0.5B) and +8.4 % (1.5B). With MSE-chosen KV scales it is +6.3 % on 1.5B.
+* **KV8 (static, per head) is the largest remaining term.**
+  - 0.5B: +4.6 %, or +3.5 % with Q left in bf16.
+  - 1.5B: +5.1 %, or +2.8 % with MSE-chosen scales.
+* **ECSQ and the rotated 3/6 mix degrade identically under A8 / KV8** (0.5B: 15.59 vs 15.63 with
+  `mse;down_in=s16+kv`). The weight-format comparison is therefore unchanged by the activation path.
+
+### C2: embedding / LM head with ECSQ
+How it is done:
+- The tied embedding / LM head is quantized with ECSQ, with a step of alpha · std(row of E R).
+- GPTQ uses the Hessian of the LM-head input (final-norm output, same calibration set).
+- `+Had` rotates the LM-head input with a randomized block Hadamard; the embedding lookup then needs one inverse FWHT
+  per token.
+- The block linears are at the 3/6-matched ECSQ point.
+
+"All-in" = all ROM bits / all parameters (embedding, norms and biases included).
+
+EMB_TABLE
+
+Findings:
+* **Alpha 0.55 + Had + GPTQ on the LM head is the recommended setting.**
+  - It costs 3.0 bpw instead of 8.
+  - ppl rises by 2.9 % (0.5B) or 2.0 % (1.5B).
+  - All-in bpw falls from 4.44 to 3.06 (0.5B) and from 3.82 to 3.06 (1.5B).
+  - Alphabet ≤ 24 symbols, max code length 12: the same decoder as the block linears.
+* Without GPTQ the same rate costs +19 %. Without the Hadamard it costs +0.5 % more ppl and needs 35 symbols.
+* EMB_MATCHED
+
+Arithmetic for Llama-3.1-8B: 8.03 B parameters, an untied embedding + head of 2 × 525 M, and block linears at
+2.78 bpw (the hw estimator's point).
+
+| embedding / LM head | all-in bpw |
+|---|---:|
+| both 8 bit (the review's number) | 3.46 |
+| LM head ECSQ at 3.0 bpw, input embedding 8 bit | 3.14 |
+| both ECSQ at 3.0 bpw | 2.81 |
+
+At the 3/6-matched block point (3.06 bpw), the three rows become 3.71 / 3.40 / 3.07. These are arithmetic, not
+measurements: the 8B quality cost of a quantized embedding / head is not measured.
+
+### M4: zero-shot tasks
+How the tasks are scored:
+- Prompts, splits, target delimiter and metrics are those of lm-evaluation-harness v0.4, re-implemented in `tasks.py`.
+  lm_eval itself was not installed, to avoid changing the shared venv.
+- acc_norm is used, except WinoGrande (acc).
+- Mean = unweighted mean over the 5 tasks.
+- "vs BF16" = paired per-document difference, ± stderr.
+
+TASKS_TABLE
+
+Findings: TASKS_FINDINGS
+
+### Skipped / reduced, and why
+* **The GPU was thermally throttled** (85-94 °C, 25-50 W) for much of the session. To fit:
+  - task scoring first used 1000-document subsets (0.5B) and 300-document subsets (1.5B). It then turned out to be
+    cheap, and the full sets were rerun. TASKS_SCOPE
+  - The 1.5B A8 / KV8 table covers only ECSQ and BF16 (no 3/6 mix); on 0.5B the two weight formats behave
+    identically.
+  - 1.5B LM-head ECSQ: two alphas plus one matched point.
+* **Not run:**
+  - QTIP / QuIP#, which would need their own codebook implementations;
+  - Llama-family models, which are gated;
+  - the 8B models, in the cloud kit;
+  - lm_eval itself (own scorer instead);
+  - per-token dynamic A8 on every 1.5B config.
+* **Calibration domain.** Seeds vary the calibration draw but not its domain. 0.5B / 360M still calibrate on
+  WikiText-2 train.
