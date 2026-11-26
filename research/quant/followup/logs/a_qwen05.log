@@ -1,0 +1,32 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 5456.58it/s]
+== qwen2.5-0.5b 3/6-bit mix g64 +Had +GPTQ
+   block_bpw=3.757 emb_bpw=8.018 total_bpw=4.933 ppl=14.553  (119s quant, 82s eval)
+== qwen2.5-0.5b NVFP4 +Had16 +GPTQ
+   block_bpw=4.500 emb_bpw=8.018 total_bpw=5.471 ppl=13.570  (186s quant, 197s eval)
+== qwen2.5-0.5b NVFP4 +Had +GPTQ
+   block_bpw=4.500 emb_bpw=8.018 total_bpw=5.471 ppl=13.559  (209s quant, 197s eval)
+== qwen2.5-0.5b NVFP4 +Had16 +GPTQ mse
+   block_bpw=4.500 emb_bpw=8.018 total_bpw=5.471 ppl=13.520  (221s quant, 197s eval)
+== qwen2.5-0.5b NVFP4 +Had16 RTN
+   block_bpw=4.500 emb_bpw=8.018 total_bpw=5.471 ppl=14.816  (20s quant, 197s eval)
+== qwen2.5-0.5b NVFP4 +GPTQ
+   block_bpw=4.500 emb_bpw=8.018 total_bpw=5.471 ppl=13.682  (187s quant, 197s eval)
+== qwen2.5-0.5b MXFP4 +Had32 +GPTQ
+   block_bpw=4.250 emb_bpw=8.018 total_bpw=5.290 ppl=13.761  (147s quant, 197s eval)
+== qwen2.5-0.5b MXFP4 +Had +GPTQ
+   block_bpw=4.250 emb_bpw=8.018 total_bpw=5.290 ppl=13.792  (146s quant, 196s eval)
+== qwen2.5-0.5b MXFP4 +Had32 +GPTQ mse
+   block_bpw=4.250 emb_bpw=8.018 total_bpw=5.290 ppl=13.684  (135s quant, 196s eval)
+== qwen2.5-0.5b INT3 g128 +Had +GPTQ
+   block_bpw=3.148 emb_bpw=8.018 total_bpw=4.492 ppl=15.366  (120s quant, 194s eval)
+== qwen2.5-0.5b INT3 g32 +Had +GPTQ
+   block_bpw=3.594 emb_bpw=8.018 total_bpw=4.815 ppl=14.690  (115s quant, 92s eval)
+== qwen2.5-0.5b INT4 g128 +Had +GPTQ
+   block_bpw=4.156 emb_bpw=8.018 total_bpw=5.222 ppl=13.533  (99s quant, 81s eval)
+== qwen2.5-0.5b ECSQ a=0.470 +Had +GPTQ
+   block_bpw=3.212 ent=3.165 emb_bpw=8.018 total_bpw=4.538 ppl=14.150  (96s quant, 80s eval)
+== qwen2.5-0.5b ECSQ a=0.330 +Had +GPTQ
+   block_bpw=3.684 ent=3.666 emb_bpw=8.018 total_bpw=4.880 ppl=13.581  (98s quant, 79s eval)
+== qwen2.5-0.5b ECSQ a=0.280 +Had +GPTQ
+   block_bpw=3.938 ent=3.900 emb_bpw=8.018 total_bpw=5.064 ppl=13.431  (100s quant, 78s eval)

@@ -14,13 +14,18 @@ Differences from run.py (same quantizers / bit accounting, imported from run.py)
   hess_check.json), ~2.4 GB for Qwen2.5-1.5B instead of 9 GB fp32;
 * ``seq=1``: sequential GPTQ, Hessians recomputed from the already-quantized prefix (layer by layer, and inside a
   layer qkv -> o -> gate/up -> down), with the full-precision embedding;
-* every config is evaluated on WikiText-2 test and on the C4 validation slice; per-tensor bit counts are stored.
-Results go to research/quant/results_1p5b.json.
+* every config is evaluated on WikiText-2 test and on the C4 validation slice (--no-c4 skips it); per-tensor bit
+  counts are stored;
+* --model picks the checkpoint (qwen2.5-1.5b default; qwen2.5-7b / llama-3.1-8b for the cloud kit), --seed redraws the
+  calibration set and Hadamard signs, --a8 / --tasks add hardware-arithmetic and zero-shot evaluations (layer by layer),
+  ealpha=... quantizes the LM head (tied embedding) with ECSQ, as in run.py.
+Results go to research/quant/results_1p5b.json (or --results).
 """
 from __future__ import annotations
 
 import argparse
 import glob
+import os
 import gzip
 import json
 import sys
@@ -36,7 +41,8 @@ import run as R  # noqa: E402
 from opentalas.ecsq import RandomizedHadamard, affine_params, affine_quant, hessian_weighted_error  # noqa: E402
 
 KEY = "qwen2.5-1.5b"
-C.MODELS[KEY] = "Qwen/Qwen2.5-1.5B"
+C.MODELS.update({"qwen2.5-1.5b": "Qwen/Qwen2.5-1.5B", "qwen2.5-7b": "Qwen/Qwen2.5-7B",
+                 "llama-3.1-8b": "meta-llama/Llama-3.1-8B"})
 RESULTS = C.HERE / "results_1p5b.json"
 DEV = C.DEV
 C4_TRAIN = "en/c4-train.00000-of-01024.json.gz"
@@ -45,11 +51,13 @@ N_C4_DOCS = 1500  # random documents drawn from the shard (more than enough for 
 
 
 # ------------------------------------------------------------------ calibration data
-def calib_segments(key: str = KEY) -> torch.Tensor:
+def calib_segments(key: str | None = None) -> torch.Tensor:
     """[128, 2048]: rows 0..63 = consecutive 2048-token segments of the '\\n\\n'-joined concatenation of documents
     drawn in random order (numpy seed 0, without replacement) from C4 'en' train shard 00000; rows 64..127 =
     2048-token windows of WikiText-2 train at random starts (torch seed 0)."""
-    f = C.CACHE / key / "calib_mixed.pt"
+    key = key or KEY
+    sfx = f"_s{C.SEED}" if C.SEED else ""
+    f = C.CACHE / key / f"calib_mixed{sfx}.pt"
     if f.exists():
         return torch.load(f)
     from huggingface_hub import hf_hub_download
@@ -76,7 +84,7 @@ def calib_segments(key: str = KEY) -> torch.Tensor:
     cal = torch.cat([c4, wk])
     f.parent.mkdir(parents=True, exist_ok=True)
     torch.save(cal, f)
-    (C.CACHE / key / "calib_mixed.json").write_text(json.dumps(
+    (C.CACHE / key / f"calib_mixed{sfx}.json").write_text(json.dumps(
         {"c4_file": C4_TRAIN, "c4_docs_in_shard": n_docs, "c4_docs_drawn": N_C4_DOCS,
          "c4_tokens_available": int(ids.numel()), "wikitext_starts": starts.tolist()}))
     return cal
@@ -123,16 +131,16 @@ def unpack_h(p: dict, dev=DEV) -> torch.Tensor:
     return Lm @ Lm.T
 
 
-def load_hessians(li: int, key: str = KEY, dev=DEV) -> dict:
-    raw = torch.load(C.CACHE / key / "hess" / f"layer{li:02d}.pt")
+def load_hessians(li: int, key: str | None = None, dev=DEV) -> dict:
+    raw = torch.load(C.hess_dir(key or KEY) / f"layer{li:02d}.pt")
     return {g: unpack_h(p, dev) for g, p in raw.items()}
 
 
 # ------------------------------------------------------------------ model plumbing
-def safetensors_file(key: str = KEY):
+def safetensors_file(key: str | None = None):
     from huggingface_hub import snapshot_download
     from safetensors import safe_open
-    p = snapshot_download(C.MODELS[key], allow_patterns=["*.json", "*.safetensors", "*.txt"])
+    p = snapshot_download(C.MODELS[key or KEY], allow_patterns=["*.json", "*.safetensors", "*.txt"])
     files = sorted(glob.glob(f"{p}/*.safetensors"))
     handles = [safe_open(f, "pt") for f in files]
     index = {k: h for h in handles for k in h.keys()}
@@ -150,6 +158,8 @@ def restore(model, index):
             C.get_mod(layer, name).weight.data.copy_(orig_weight(index, li, name))
     k = "model.embed_tokens.weight"
     model.get_input_embeddings().weight.data.copy_(index[k].get_tensor(k))
+    if not model.config.tie_word_embeddings:
+        model.get_output_embeddings().weight.data.copy_(index["lm_head.weight"].get_tensor("lm_head.weight"))
 
 
 def to_dev(mod) -> dict:
@@ -175,10 +185,9 @@ def layer_out(layer, x, kw):
 
 
 @torch.no_grad()
-def capture_kw(model):
-    """Run a dummy 2048-token batch to the first layer and return the kwargs it receives (rotary, mask, ...)."""
+def capture_kw(model, T: int = C.SEQLEN):
+    """Run a dummy T-token batch to the first layer and return the kwargs it receives (rotary, mask, ...)."""
     layers = model.model.layers
-    model.model.embed_tokens.to(DEV)
     model.model.rotary_emb.to(DEV)
     box = {}
 
@@ -194,11 +203,10 @@ def capture_kw(model):
 
     layers[0] = Catcher(layers[0])
     try:
-        model.model(input_ids=torch.zeros(1, C.SEQLEN, dtype=torch.long, device=DEV))
+        model.model(inputs_embeds=torch.zeros(1, T, model.config.hidden_size, dtype=torch.bfloat16, device=DEV))
     except ValueError:
         pass
     layers[0] = layers[0].m
-    model.model.embed_tokens.cpu()
     C.clear_mem()
     return box["kw"]
 
@@ -215,16 +223,25 @@ def embed(model, ids: torch.Tensor) -> torch.Tensor:
 
 
 @torch.no_grad()
-def eval_ppl(model, kw, split: str, key: str = KEY) -> float:
-    ids = C.tokens(key, split)
-    n = ids.numel() // C.SEQLEN
-    X = ids[:n * C.SEQLEN].view(n, C.SEQLEN)
-    h = embed(model, X)
+def run_layers(model, kw, h):
+    """h [n, T, d] on the GPU, in place through every decoder layer (one sequence at a time)."""
     for layer in model.model.layers:
         sv = to_dev(layer)
-        for j in range(n):
+        for j in range(h.shape[0]):
             h[j] = layer_out(layer, h[j:j + 1], kw)[0]
         to_host(layer, sv)
+    return h
+
+
+@torch.no_grad()
+def eval_ppl(model, kw, split: str, key: str | None = None) -> float:
+    ids = C.tokens(key or KEY, split)
+    n = ids.numel() // C.SEQLEN
+    if os.environ.get("OT_EVAL_CHUNKS"):  # smoke tests only
+        n = min(n, int(os.environ["OT_EVAL_CHUNKS"]))
+    X = ids[:n * C.SEQLEN].view(n, C.SEQLEN)
+    h = embed(model, X)
+    run_layers(model, kw, h)
     head = model.get_output_embeddings()
     svn, svh = to_dev(model.model.norm), to_dev(head)
     nll, cnt = 0.0, 0
@@ -244,8 +261,9 @@ def eval_ppl(model, kw, split: str, key: str = KEY) -> float:
 
 
 @torch.no_grad()
-def collect_hessians(model, kw, key: str = KEY):
-    out = C.CACHE / key / "hess"
+def collect_hessians(model, kw, key: str | None = None, check: bool = True):
+    key = key or KEY
+    out = C.hess_dir(key)
     L = len(model.model.layers)
     if out.exists() and len(list(out.glob("*.pt"))) == L:
         return
@@ -268,7 +286,7 @@ def collect_hessians(model, kw, key: str = KEY):
         for h in hooks:
             h.remove()
         H = {g: v / (C.NCAL * C.SEQLEN) for g, v in H.items()}
-        if li in CHECK_LAYERS:  # keep fp32 Hessians for a precision check of the stored ones
+        if check and li in CHECK_LAYERS:  # keep fp32 Hessians for a precision check of the stored ones
             check_h[li] = {g: v.cpu() for g, v in H.items()}
         packed = {}
         for g in list(H):
@@ -294,7 +312,7 @@ def collect_hessians(model, kw, key: str = KEY):
         for g, name in C.HOOK.items():
             Hd = Hs32[g].to(DEV)
             W = orig_weight(index, li, name).to(DEV).float()
-            rh = RandomizedHadamard(W.shape[1], seed=1000 * li + R.HGIDS[g])
+            rh = RandomizedHadamard(W.shape[1], seed=R.had_seed(li, g))
             rec = {"layer": li, "group": g, "rel_fro_err": float((Hd - Hst[g]).norm() / Hd.norm())}
             for cfg in tests:
                 e = []
@@ -311,13 +329,14 @@ def collect_hessians(model, kw, key: str = KEY):
             del Hd, W
         del Hst
         C.clear_mem()
-    (C.CACHE / key / "hess_check.json").write_text(json.dumps(checks, indent=1))
+    if checks:
+        (C.CACHE / key / f"hess_check{'_s%d' % C.SEED if C.SEED else ''}.json").write_text(json.dumps(checks, indent=1))
 
 
 # ------------------------------------------------------------------ quantization
 def sensitivity_select(index, L: int, cfg):
-    """Same rule as run.sensitivity_select: rank by relative Hessian-weighted error of 3-bit RTN (g64, no rotation),
-    6 bits for the worst until >= 15 % of block weights (never exceeding 20 %)."""
+    """Same rule as run.sensitivity_select: rank by relative Hessian-weighted error of 3-bit RTN (g64; rotated first if
+    had=1), 6 bits for the worst until >= 15 % of block weights (never exceeding 20 %)."""
     grp = cfg.get("group", 64)
     scores, sizes = {}, {}
     for li in range(L):
@@ -325,6 +344,9 @@ def sensitivity_select(index, L: int, cfg):
         for name in C.LINEARS:
             W = orig_weight(index, li, name).to(DEV).float()
             H = Hs[C.HGROUP[name]]
+            rh = R.make_rh(W.shape[1], li, C.HGROUP[name], cfg)
+            if rh is not None:
+                W, H = rh.apply(W), rh.rotate_hessian(H)
             s, z = affine_params(W, 3, grp)
             Q = affine_quant(W, s, z, 3)
             scores[(li, name)] = hessian_weighted_error(W, Q, H) / hessian_weighted_error(W, 0 * W, H)
@@ -345,7 +367,7 @@ def sensitivity_select(index, L: int, cfg):
 def quant_one(li, name, W, H, cfg, rhs, sel, m):
     g = C.HGROUP[name]
     if g not in rhs:
-        rhs[g] = RandomizedHadamard(W.shape[1], seed=1000 * li + R.HGIDS[g]) if cfg.get("had") else None
+        rhs[g] = R.make_rh(W.shape[1], li, g, cfg)
     bo = (6 if (li, name) in sel else 3) if m == "mix36" else None
     return R.q_tensor(W, H, cfg, rhs[g], bits_override=bo)
 
@@ -355,7 +377,7 @@ def quantize_parallel(model, index, cfg, sel, tstats):
     """Non-sequential: Hessians from the full-precision model (cached), same for every method."""
     m = cfg["method"]
     for li, layer in enumerate(model.model.layers):
-        Hs = load_hessians(li) if cfg.get("gptq") or m not in ("nvfp4", "mxfp4") else {}
+        Hs = load_hessians(li) if cfg.get("gptq") or m not in ("nvfp4", "mxfp4", "fp4") else {}
         rhs = {}
         for name in C.LINEARS:
             W = orig_weight(index, li, name).to(DEV).float()
@@ -425,7 +447,7 @@ def load_results() -> list:
 
 
 def save_result(rec: dict):
-    res = [r for r in load_results() if r["label"] != rec["label"]]
+    res = [r for r in load_results() if not (r["label"] == rec["label"] and r.get("model", KEY) == rec["model"])]
     res.append(rec)
     RESULTS.write_text(json.dumps(res, indent=1))
 
@@ -438,24 +460,96 @@ def family(cfg):
     return R.family(cfg) + (" seqGPTQ" if cfg.get("seq") else "")
 
 
-def run(cfgs: list[dict], key: str = KEY):
+@torch.no_grad()
+def norm_hidden_iter(model, kw, ids):
+    """Normed final hidden states of ids [N, T] (layer by layer), one sequence at a time."""
+    h = run_layers(model, kw, embed(model, ids))
+    svn = to_dev(model.model.norm)
+    for j in range(h.shape[0]):
+        yield model.model.norm(h[j:j + 1])[0]
+    to_host(model.model.norm, svn)
+    del h
+    C.clear_mem()
+
+
+def layerwise_scorer(model, tok_budget: int = 16384, chunk_tokens: int = 1 << 18):
+    """tasks.py scorer for a model kept in CPU RAM: requests are bucketed by length, a chunk of up to chunk_tokens
+    tokens lives on the GPU and goes through the model one decoder layer at a time."""
+    import tasks as T
+    kws = {}
+
+    def kw_for(L):
+        if L not in kws:
+            kws[L] = capture_kw(model, L)
+        return kws[L]
+
+    @torch.no_grad()
+    def scorer(reqs):
+        out = [0.0] * len(reqs)
+        batches = list(T._batches(reqs, tok_budget))
+        groups, cur, tot = [], [], 0
+        for bt in batches:
+            t = len(bt[0]) * bt[1]
+            if cur and tot + t > chunk_tokens:
+                groups.append(cur)
+                cur, tot = [], 0
+            cur.append(bt)
+            tot += t
+        if cur:
+            groups.append(cur)
+        emb = model.model.embed_tokens
+        for grp in groups:
+            grp = [(idx, -(-L // 16) * 16) for idx, L in grp]  # fewer distinct lengths -> fewer captured kwargs
+            sv = to_dev(emb)
+            hs = [emb(T.pad_batch(reqs, idx, L, DEV)) for idx, L in grp]
+            to_host(emb, sv)
+            for layer in model.model.layers:
+                svl = to_dev(layer)
+                for (idx, L), h in zip(grp, hs):
+                    h.copy_(layer_out(layer, h, kw_for(L)))
+                to_host(layer, svl)
+            head = model.get_output_embeddings()
+            svn, svh = to_dev(model.model.norm), to_dev(head)
+            for (idx, L), h in zip(grp, hs):
+                for i, v in zip(idx, T.score_hidden(head, model.model.norm(h), reqs, idx, L, DEV)):
+                    out[i] = v
+            to_host(head, svh)
+            to_host(model.model.norm, svn)
+            del hs
+            C.clear_mem()
+        return out
+    return scorer
+
+
+def run(cfgs: list[dict], key: str | None = None, c4: bool = True, a8: list | None = None,
+        tasks: list | None = None, tasks_limit: dict | None = None):
+    key = key or KEY
     model = C.load_model(key)
     index = safetensors_file(key)
     kw = capture_kw(model)
-    collect_hessians(model, kw, key)
+    collect_hessians(model, kw, key, check=(C.SEED == 0 and key == "qwen2.5-1.5b"))
     layers = model.model.layers
     L = len(layers)
     n_total = sum(p.numel() for p in model.parameters())
     n_block = sum(C.get_mod(layers[li], n).weight.numel() for li in range(L) for n in C.LINEARS)
     tied = model.config.tie_word_embeddings
     n_emb = model.get_input_embeddings().weight.numel() * (1 if tied else 2)
+    Hhead = None
+    if any("ealpha" in c for c in cfgs):
+        restore(model, index)
+        Hhead = R.head_hessian(model, key, lambda: norm_hidden_iter(model, kw, calib_segments(key)))
     for cfg in cfgs:
         t0 = C.now()
         lab = label(cfg)
         print(f"== {key} {lab}", flush=True)
         restore(model, index)
         m = cfg["method"]
-        rec = {"model": key, "label": lab, "family": family(cfg), "cfg": cfg}
+        rec = {"model": key, "label": lab, "family": family(cfg), "cfg": cfg, "seed": C.SEED}
+        rots = {(li, g): R.make_rh(C.get_mod(layers[li], C.HOOK[g]).weight.shape[1], li, g,
+                                   cfg if m != "bf16" else {"had": cfg.get("ahad", 0)})
+                for li in range(L) for g in C.HOOK}
+        rots[("head",)] = (RandomizedHadamard(model.config.hidden_size, seed=777 + 100003 * C.SEED)
+                           if cfg.get("ehad") else None)
         tstats = []
         if m == "bf16":
             block_bits, emb_bits = 16 * n_block, 16 * n_emb
@@ -470,7 +564,10 @@ def run(cfgs: list[dict], key: str = KEY):
             else:
                 quantize_parallel(model, index, cfg, sel, tstats)
             block_bits = sum(t["bits"] for t in tstats)
-            emb_bits = R.quant_embedding(model)
+            emb_bits, est = R.quant_embeddings(model, cfg, Hhead, rots[("head",)])
+            if est:
+                rec["emb_stats"] = est
+            rec["emb_bpw"] = emb_bits / n_emb
             if m == "ecsq":
                 rec["block_bpw_entropy"] = sum(t["bits_entropy"] for t in tstats) / n_block
                 rec["max_code_len"] = max(t["max_code_len"] for t in tstats)
@@ -496,14 +593,36 @@ def run(cfgs: list[dict], key: str = KEY):
         rec["n_block"], rec["n_total"] = n_block, n_total
         t1 = C.now()
         rec["ppl"] = eval_ppl(model, kw, "test", key)
-        rec["ppl_c4"] = eval_ppl(model, kw, "c4val", key)
+        if c4:
+            rec["ppl_c4"] = eval_ppl(model, kw, "c4val", key)
         rec["quant_s"], rec["eval_s"] = t1 - t0, C.now() - t1
+        if a8:
+            def ppl_fn():
+                d = {"ppl": eval_ppl(model, kw, "test", key)}
+                if c4:
+                    d["ppl_c4"] = eval_ppl(model, kw, "c4val", key)
+                return d
+
+            def calib_fn(n):
+                head = model.get_output_embeddings()
+                svh = to_dev(head)
+                for hn in norm_hidden_iter(model, kw, calib_segments(key)[:n]):
+                    for a in range(0, C.SEQLEN, 512):
+                        head(hn[a:a + 512])
+                to_host(head, svh)
+            rec["hw"] = R.hw_evals(model, rots, a8, ppl_fn, calib_fn)
+        if tasks:
+            import tasks as T
+            t2 = C.now()
+            rec["tasks"] = T.evaluate(layerwise_scorer(model), C.MODELS[key], tasks, tasks_limit or {})
+            rec["tasks_s"] = C.now() - t2
         rec["seqlen"] = C.SEQLEN
-        rec["calib"] = "mixed: 64x2048 C4 en train shard 0 + 64x2048 WikiText-2 train, seed 0"
+        rec["calib"] = f"mixed: 64x2048 C4 en train shard 0 + 64x2048 WikiText-2 train, seed {C.SEED}"
         save_result(rec)
         ent = f" ent={rec['block_bpw_entropy']:.3f}" if "block_bpw_entropy" in rec else ""
-        print(f"   block_bpw={rec['block_bpw']:.3f}{ent} total_bpw={rec['total_bpw']:.3f} ppl={rec['ppl']:.3f} "
-              f"c4={rec['ppl_c4']:.3f} ({rec['quant_s']:.0f}s quant, {rec['eval_s']:.0f}s eval)", flush=True)
+        c4s = f" c4={rec['ppl_c4']:.3f}" if "ppl_c4" in rec else ""
+        print(f"   block_bpw={rec['block_bpw']:.3f}{ent} total_bpw={rec['total_bpw']:.3f} ppl={rec['ppl']:.3f}"
+              f"{c4s} ({rec['quant_s']:.0f}s quant, {rec['eval_s']:.0f}s eval)", flush=True)
 
 
 SUITES = {
@@ -516,8 +635,20 @@ SUITES = {
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default=KEY, choices=["qwen2.5-1.5b", "qwen2.5-7b", "llama-3.1-8b"])
     ap.add_argument("--configs", nargs="*", default=[])
     ap.add_argument("--suite", nargs="*", default=[])
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--results", default="")
+    ap.add_argument("--no-c4", action="store_true", help="skip the C4 validation perplexity")
+    ap.add_argument("--a8", nargs="*", default=[])
+    ap.add_argument("--tasks", nargs="*", default=[])
+    ap.add_argument("--tasks-limit", nargs="*", default=[])
     a = ap.parse_args()
+    KEY = a.model
+    C.set_seed(a.seed)
+    if a.results:
+        RESULTS = Path(a.results) if Path(a.results).is_absolute() else C.HERE / a.results
     cfgs = [R.parse(s) for s in a.configs] + [R.parse(s) for su in a.suite for s in SUITES[su]]
-    run(cfgs)
+    lim = {k: int(v) for k, v in (x.split("=") for x in a.tasks_limit)}
+    run(cfgs, a.model, not a.no_c4, a.a8, a.tasks, lim)

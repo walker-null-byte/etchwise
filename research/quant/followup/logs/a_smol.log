@@ -1,0 +1,16 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights:  22%|██▏       | 65/290 [00:00<00:00, 636.87it/s]Loading weights:  44%|████▍     | 129/290 [00:00<00:00, 594.92it/s]Loading weights:  65%|██████▌   | 189/290 [00:00<00:00, 545.17it/s]Loading weights:  84%|████████▍ | 244/290 [00:00<00:00, 522.15it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 583.53it/s]
+== smollm2-360m 3/6-bit mix g64 +Had +GPTQ
+   block_bpw=3.767 emb_bpw=8.017 total_bpw=4.323 ppl=12.874  (113s quant, 63s eval)
+== smollm2-360m NVFP4 +Had16 +GPTQ
+   block_bpw=4.500 emb_bpw=8.017 total_bpw=4.961 ppl=12.103  (113s quant, 61s eval)
+== smollm2-360m NVFP4 +Had16 +GPTQ mse
+   block_bpw=4.500 emb_bpw=8.017 total_bpw=4.961 ppl=12.025  (116s quant, 61s eval)
+== smollm2-360m MXFP4 +Had32 +GPTQ
+   block_bpw=4.250 emb_bpw=8.017 total_bpw=4.743 ppl=12.382  (120s quant, 62s eval)
+== smollm2-360m MXFP4 +Had32 +GPTQ mse
+   block_bpw=4.250 emb_bpw=8.017 total_bpw=4.743 ppl=12.273  (117s quant, 62s eval)
+== smollm2-360m INT4 per-row +Had +GPTQ
+   block_bpw=4.018 emb_bpw=8.017 total_bpw=4.541 ppl=12.146  (97s quant, 62s eval)
+== smollm2-360m ECSQ a=0.330 +Had +GPTQ
+   block_bpw=3.684 ent=3.666 emb_bpw=8.017 total_bpw=4.251 ppl=12.010  (100s quant, 62s eval)

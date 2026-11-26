@@ -13,7 +13,7 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 CACHE = HERE / "cache"
-RESULTS = HERE / "results.json"
+RESULTS = HERE / "results.json"  # run.py --results overrides
 
 MODELS = {"qwen2.5-0.5b": "Qwen/Qwen2.5-0.5B", "smollm2-360m": "HuggingFaceTB/SmolLM2-360M"}
 SEQLEN = 2048
@@ -68,6 +68,17 @@ def tokens(model_key: str, split: str) -> torch.Tensor:
     return ids
 
 
+def hess_dir(model_key: str) -> Path:
+    """Hessian cache of the current calibration seed (seed 0 keeps the original 'hess' directory)."""
+    return CACHE / model_key / ("hess" if SEED == 0 else f"hess_s{SEED}")
+
+
+def set_seed(seed: int):
+    """Seed of the calibration draw (and, in run.py / big.py, of the Hadamard signs)."""
+    global SEED
+    SEED = int(seed)
+
+
 def calib_segments(model_key: str) -> torch.Tensor:
     ids = tokens(model_key, "train")
     g = torch.Generator().manual_seed(SEED)
@@ -94,6 +105,8 @@ def eval_ppl(model, model_key: str, split: str = "test") -> float:
     """Perplexity over non-overlapping 2048-token chunks (remainder dropped); default WikiText-2 test."""
     ids = tokens(model_key, split)
     n = ids.numel() // SEQLEN
+    if os.environ.get("OT_EVAL_CHUNKS"):  # smoke tests only
+        n = min(n, int(os.environ["OT_EVAL_CHUNKS"]))
     model.to(DEV)
     nll, cnt = 0.0, 0
     head = model.get_output_embeddings()
@@ -112,7 +125,7 @@ def eval_ppl(model, model_key: str, split: str = "test") -> float:
 def collect_hessians(model_key: str):
     """H = X^T X / n_tokens for the inputs of every block linear, from the FULL-PRECISION model
     (non-sequential GPTQ: every method sees the same Hessians). Saved per layer to cache/<model>/hess/."""
-    out = CACHE / model_key / "hess"
+    out = hess_dir(model_key)
     from transformers import AutoConfig
     L = AutoConfig.from_pretrained(MODELS[model_key]).num_hidden_layers
     if out.exists() and len(list(out.glob("*.pt"))) == L:
@@ -171,20 +184,22 @@ def collect_hessians(model_key: str):
 
 
 def load_hessians(model_key: str, li: int) -> dict:
-    return torch.load(CACHE / model_key / "hess" / f"layer{li:02d}.pt")
+    return torch.load(hess_dir(model_key) / f"layer{li:02d}.pt")
 
 
 # ------------------------------------------------------------------ results
-def load_results() -> list:
-    if RESULTS.exists():
-        return json.loads(RESULTS.read_text())
+def load_results(path: Path | None = None) -> list:
+    path = path or RESULTS
+    if path.exists():
+        return json.loads(path.read_text())
     return []
 
 
-def save_result(rec: dict):
-    res = [r for r in load_results() if not (r["model"] == rec["model"] and r["label"] == rec["label"])]
+def save_result(rec: dict, path: Path | None = None):
+    path = path or RESULTS
+    res = [r for r in load_results(path) if not (r["model"] == rec["model"] and r["label"] == rec["label"])]
     res.append(rec)
-    RESULTS.write_text(json.dumps(res, indent=1))
+    path.write_text(json.dumps(res, indent=1))
 
 
 def clear_mem():
