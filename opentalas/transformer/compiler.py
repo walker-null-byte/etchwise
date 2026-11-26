@@ -77,7 +77,7 @@ def compile_from(cfg, w, cal_seqs, ctx=256, alpha=0.55, cache=None, n_shift_cal=
     """``hw``: hardware arithmetic options (see ``HW_DEFAULTS``)."""
     hw = dict(HW_DEFAULTS, **(hw or {}))
     """Float weights ``w`` + calibration token sequences -> Compiled (ECSQ quantisation, scales, program)."""
-    lay = Layout(cfg, ctx, rot=rot, res_bits=res_bits, t_bits=t_bits)
+    lay = Layout(cfg, ctx, rot=rot, res_bits=res_bits, t_bits=t_bits, pbits=hw["pbits"])
     fm = FloatModel(cfg, w)
     cache = Path(cache) if cache else None
     if cache and cache.exists():
@@ -98,7 +98,7 @@ def compile_from(cfg, w, cal_seqs, ctx=256, alpha=0.55, cache=None, n_shift_cal=
     return Compiled(cfg, w, qm, prog, sc, stats, data or {}, lay)
 
 
-HW_DEFAULTS = dict(dyn=(), gdyn=False, wide_h3=False)
+HW_DEFAULTS = dict(dyn=(), gdyn=False, wide_h3=False, pbits=8)
 
 
 def scales_for(cfg, stats, margin, lay, hw):

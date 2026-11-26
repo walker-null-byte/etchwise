@@ -51,6 +51,7 @@ class Layout:
     rot: int = 64
     res_bits: int = 16
     t_bits: int = 20
+    pbits: int = 8           # softmax probability width (unsigned)
 
     def __post_init__(self):
         c, rot = self.cfg, self.rot
@@ -65,6 +66,8 @@ class Layout:
         self.norm_c = math.sqrt(2.0 ** self.nsh / self.dim)
         self.t_lim = (1 << (self.t_bits - 1)) - 1
         self.res_lim = (1 << (self.res_bits - 1)) - 1
+        assert 8 <= self.pbits <= 16 and self.pbits < self.t_bits
+        self.pmax = (1 << self.pbits) - 1
         # ---- T map
         o, al = 0, (lambda n: pad_to(n, 8))
         self.T_A = o; o += al(self.kmax)
@@ -222,14 +225,14 @@ class Program:
 
     def lane_symbols(self, L):
         """Per-lane symbol sequence (list of L lists): row-major, lane w gets columns w, w+L, ..."""
-        syms = [[] for _ in range(L)]
+        parts = [[] for _ in range(L)]
         for _, ins in self.mv_ops():
             t = self.qm.tensors[ins["_tensor"]]
             C = t.codes[ins["_r0"]:ins["_r0"] + ins["rows"], :ins["K"]]
             assert ins["K"] % L == 0
             for w in range(L):
-                syms[w] += [int(v) for v in C[:, w::L].ravel()]
-        return syms
+                parts[w].append(C[:, w::L].ravel())
+        return [np.concatenate(p).astype(np.int64) if p else np.zeros(0, np.int64) for p in parts]
 
     def weight_streams(self, L, F=16, pad_words=3):
         code = self.qm.code
@@ -294,6 +297,10 @@ def build_program(cfg: Config, qm: QModel, sc: Scales, qsh: dict, ctx: int = 256
     kvd = lay.kv_dim
     sqrt_rot = math.sqrt(lay.rot)
     tq = 2 ** FRAC_Q * lay.norm_c                  # real -> integer units of the RMSNorm output
+    # probabilities of pbits: O = acc >> (shO + pbits - 8) is (2^pb - 1) / (255 * 2^(pb-8)) times the 8-bit scale that
+    # is folded into wo's columns (Scales.o_scale); the wo requant constant absorbs the ratio
+    pb = getattr(lay, "pbits", 8)
+    o_corr = ((1 << pb) - 1) / (255.0 * 2.0 ** (pb - 8))
 
     def sX_of(site, tscale):                       # input scale at QUANT shift 0 (the MV subtracts XSH)
         return tscale * sqrt_rot
@@ -333,10 +340,10 @@ def build_program(cfg: Config, qm: QModel, sc: Scales, qsh: dict, ctx: int = 256
             Ma = int(round(Ka * 2 ** Sa))
             assert Sa >= 1 and Ma < 1 << 16
             add("ATTN", qaddr=lay.T_Q + h * hd, kbase=l * ctx * kvd + kv * hd, saddr=lay.T_S, oaddr=lay.T_O + h * hd,
-                Ma=Ma, Sa=Sa, shO=sc.shO, _Ka=Ka)
+                Ma=Ma, Sa=Sa, shO=sc.shO + pb - 8, _Ka=Ka)
         add("FWHT", base=lay.T_O, nblk=lay.K_q // lay.rot, nvalid=lay.q_dim, sbase=sbase[S + "o"])
         add("QUANT", src=lay.T_O, n=lay.K_q, sh=qsh[S + "o"], dyn=int("o" in dyn), _site=S + "o")
-        mv(S + "wo", 0, cfg.dim, sX_of(S + "o", 1.0), 2.0 ** rf, lay.t_bits, DSEL_T, lay.T_OUT)
+        mv(S + "wo", 0, cfg.dim, sX_of(S + "o", o_corr), 2.0 ** rf, lay.t_bits, DSEL_T, lay.T_OUT)
         add("ADD", src=lay.T_OUT)
         sF = sX_of(S + "ffn", tq)
         norm_block(S + "ffn")

@@ -30,7 +30,7 @@ config; defaults below are for stories260K (dim 64, head_dim 8, rot 64).
  scores          s = q.k int (<= 2^(14+clog2(head_dim)));  z = sat20((s Ma + 2^(Sa-1)) >> Sa)   log2 units, Q8
  softmax         d = zmax - z;  p = EXP2[d & 255] >> min(d>>8, 31)          EXP2 Q15 (256 entries)
  reciprocal      S = sum p;  normalise to [1,2) Q16;  q0 = RECIP128[..];  q1 = q0 (2 - m q0)   (one Newton step)
- probabilities   p8 = min(255, (p*255*q1 + 2^(15+e)) >> (16+e))             uint8, sums to ~255
+ probabilities   p8 = min(P, (p*P*q1 + 2^(15+e)) >> (16+e)), P = 2^pbits-1   unsigned pbits (default 8), sums to ~P
  p.V             acc = sum p8 v (int32);  O = sat20((acc + 2^(shO-1)) >> shO)   per-head scale folded into wo columns
  SiLU            h1 int16 at 64 LSB/unit; LUT1024 on [-8,8) (Q8 out), x>=8: 4 h1, x<-8: 0
  gate            g = sat20((silu_q8 * h3 + 2^(shg-1)) >> shg)        h3 int16 (calibrated scale); zero padded to a multiple of rot
@@ -156,7 +156,7 @@ def op_rope(v, cos, sin, sh):
     return out
 
 
-def op_attn(q, K, V, Ma, Sa, shO, lut, t_lim=T_LIM):
+def op_attn(q, K, V, Ma, Sa, shO, lut, t_lim=T_LIM, pmax=P8MAX):
     """q [hd], K/V [n, hd] int8 -> O [hd] (int20)."""
     s = K.astype(np.int64) @ q.astype(np.int64)
     z = sat((s * int(Ma) + (1 << (Sa - 1))) >> Sa, t_lim)
@@ -168,7 +168,7 @@ def op_attn(q, K, V, Ma, Sa, shO, lut, t_lim=T_LIM):
     q0 = int(lut["recip"][(mt >> 9) & 127])
     u = (mt * q0) >> 16
     q1 = (q0 * (2 * 65536 - u)) >> 16
-    p8 = np.minimum(P8MAX, (p * P8MAX * q1 + (1 << (15 + e))) >> (16 + e))
+    p8 = np.minimum(pmax, (p * pmax * q1 + (1 << (15 + e))) >> (16 + e))
     acc = p8 @ V.astype(np.int64)
     return sat(rshr(acc, shO) if shO else acc, t_lim), p8
 
@@ -282,7 +282,7 @@ class GoldenCore:
                 n = pos + 1
                 rows = ins["kbase"] + np.arange(n)[:, None] * kvd + np.arange(hd)[None, :]
                 O, p8 = op_attn(T[ins["qaddr"]:ins["qaddr"] + hd], self.KC[rows], self.VC[rows], ins["Ma"], ins["Sa"],
-                                ins["shO"], self.lut, tl)
+                                ins["shO"], self.lut, tl, getattr(lay, "pmax", P8MAX))
                 T[ins["saddr"]:ins["saddr"] + n] = p8
                 T[ins["oaddr"]:ins["oaddr"] + hd] = O
             elif op == "SILU":

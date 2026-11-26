@@ -53,7 +53,7 @@ def test_weight_streams_decode_to_codes(compiled):
                 nxt = 0
             dec.step(0, 1, nxt)
             out.append(dec.q)
-        assert out == syms[w][:2000]
+        assert out == [int(v) for v in syms[w][:2000]]
 
 
 @needs_model

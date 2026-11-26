@@ -58,8 +58,8 @@ def variant_program(a, base, log=print):
     from opentalas.transformer.program import Layout
     t0 = time.time()
     d = load_data(a.model, n_cal=a.n_shift_cal, n_held=0, tok=a.tok, data=a.data)
-    lay = Layout(base.cfg, a.ctx, rot=base.lay.rot, res_bits=a.res_bits, t_bits=a.t_bits)
     hw = hw_of(a)
+    lay = Layout(base.cfg, a.ctx, rot=base.lay.rot, res_bits=a.res_bits, t_bits=a.t_bits, pbits=hw["pbits"])
     sc = scales_for(base.cfg, load_stats(a), base.scales.margin, lay, hw)
     assert np.allclose(np.asarray(sc.sv8, dtype=float), np.asarray(base.scales.sv8, dtype=float))   # folded into wo
     prog = program_from(base.cfg, base.qm, sc, d["cal"], a.ctx, lay, hw=hw)
@@ -69,7 +69,7 @@ def variant_program(a, base, log=print):
 
 
 def hw_of(a):
-    return dict(dyn=tuple(a.dyn.split(",")) if a.dyn else (), gdyn=a.gdyn, wide_h3=a.wide_h3)
+    return dict(dyn=tuple(a.dyn.split(",")) if a.dyn else (), gdyn=a.gdyn, wide_h3=a.wide_h3, pbits=a.pbits)
 
 
 def load_stats(a):
@@ -148,6 +148,7 @@ def main(argv=None):
     ap.add_argument("--keep-program", action="store_true", help="use the pickled program as is (no rebuild)")
     ap.add_argument("--gdyn", action="store_true", help="per-token dynamic SILU gate shift")
     ap.add_argument("--wide-h3", action="store_true", help="t_bits-wide h3 and gate target")
+    ap.add_argument("--pbits", type=int, default=8, help="softmax probability width")
     ap.add_argument("exps", nargs="*", default=["base"])
     a = ap.parse_args(argv)
     prog = get_compiled(a)

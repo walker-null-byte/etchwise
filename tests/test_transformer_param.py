@@ -16,6 +16,7 @@ BUILD = Path(__file__).resolve().parent.parent / "build"
 
 # name -> (config, rot, nmul, lanes[, res_bits, t_bits[, hw options[, outliers]]])
 DYN = dict(dyn=("attn", "o", "ffn", "down", "head"), gdyn=True, wide_h3=True)
+DYN12 = dict(DYN, pbits=12)
 CASES = {
     # dim 48 = 3 x 16 (not a power of two, no padding), head_dim 12, GQA 4/2, hidden 100 -> 112, rotation block 16
     "gqa_hd12": (Config(dim=48, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=100, hidden_dim=100, max_seq_len=16),
@@ -32,7 +33,7 @@ CASES = {
     # per-token dynamic QUANT / SILU shifts, wide h3, on a model with injected massive activations (BOS-like token
     # with a huge residual channel and a huge gate channel), 24-bit RES / T
     "dyn_outlier24": (Config(dim=48, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=100, hidden_dim=100,
-                             max_seq_len=16), 16, 1, 4, 24, 24, DYN, True),
+                             max_seq_len=16), 16, 1, 4, 24, 24, DYN12, True),
     # the same arithmetic at the default 16 / 20 bit widths, two multipliers, rotation block 8
     "dyn_hd20": (Config(dim=40, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=300, hidden_dim=72, max_seq_len=16,
                         rope_theta=50000.0, head_dim_override=20), 8, 2, 8, 16, 20, DYN, True),

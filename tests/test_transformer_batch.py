@@ -10,6 +10,7 @@ from opentalas.transformer.golden import GoldenCore
 from opentalas.transformer.model import Config, FloatModel, random_weights
 
 DYN = dict(dyn=tuple(KINDS), gdyn=True, wide_h3=True)
+DYN12 = dict(DYN, pbits=12)
 CFG = Config(dim=48, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=100, hidden_dim=100, max_seq_len=24)
 
 
@@ -24,7 +25,8 @@ def _model(outliers, seed=1):
 
 @pytest.mark.parametrize("bits,hw,outliers", [((16, 20), None, False), ((24, 24), None, True),
                                               ((16, 20), DYN, False), ((24, 24), DYN, True),
-                                              ((24, 24), dict(dyn=("down",)), True)])
+                                              ((24, 24), dict(dyn=("down",)), True), ((24, 24), DYN12, True),
+                                              ((16, 20), dict(pbits=10), False)])
 def test_batch_bit_exact_and_ideal(bits, hw, outliers):
     w = _model(outliers)
     rng = np.random.default_rng(3)

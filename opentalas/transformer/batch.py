@@ -238,12 +238,13 @@ class BatchCore:
             p = 2.0 ** luts.EXP2_BITS * 2.0 ** (-d / 2.0 ** luts.EXP2_FRAC)
         p = np.where(valid, p, 0.0)
         S = p.sum(1)
+        pmax = float(getattr(lay, "pmax", P8MAX))
         if self.ex("recip", l):
             q1, e = recip_vec(np.maximum(np.floor(S), 1).astype(np.int64), self.lut["recip"])
-            rr = p * P8MAX * q1[:, None].astype(np.float64) / 2.0 ** (16 + e[:, None])
+            rr = p * pmax * q1[:, None].astype(np.float64) / 2.0 ** (16 + e[:, None])
         else:
-            rr = p * P8MAX / S[:, None]
-        p8 = np.minimum(P8MAX, np.floor(rr + 0.5)) if self.ex("p8", l) else rr
+            rr = p * pmax / S[:, None]
+        p8 = np.minimum(pmax, np.floor(rr + 0.5)) if self.ex("p8", l) else rr
         acc = p8 @ Vc
         sh = ins["shO"]
         O = (_rshr(acc, sh) if sh else acc) if self.ex("pvout", l) else acc / 2.0 ** sh

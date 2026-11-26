@@ -335,7 +335,7 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
   wire [@TB-8@:0] a_ip = a_d[@TB@:8];
   wire [4:0] a_ips = (a_ip > 31) ? 5'd31 : a_ip[4:0];
   assign exp2_a = a_d[7:0];
-  wire [23:0] a_p255 = {t_rda[15:0], 8'd0} - {8'd0, t_rda[15:0]};
+  wire [@PB+15@:0] a_p255 = {t_rda[15:0], @PB@'d0} - {@PB@'d0, t_rda[15:0]};     // p * (2^PB - 1)
   wire [@CIW-1@:0] a_pos = pos;
   // QUANT (dynamic shift)
   wire signed [@TB@:0] q_t = t_rda;
@@ -381,7 +381,7 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
       4'd5: begin ma0 = {1'b0, r_mt}; mb0 = {1'b0, recip_d}; end
       4'd6: begin ma0 = {1'b0, r_q0}; mb0 = {1'b0, 19'd131072 - {2'd0, r_u}}; end
       4'd7: begin ma0 = {1'b0, a_p255}; mb0 = {1'b0, r_q1[16:0]}; end
-      4'd8: begin ma0 = {1'b0, t_rda[7:0]}; mb0 = vc_rd; end
+      4'd8: begin ma0 = {1'b0, t_rda[@PB-1@:0]}; mb0 = vc_rd; end
       default: ;
     endcase
     if (o_silu) begin ma0 = s_sa; mb0 = t_rdb; end
@@ -437,7 +437,7 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
     2'd0: m_lo = (@SHW@'d1 << @TB-1@) - @SHW@'d1;
     2'd1: m_lo = (@SHW@'d1 << @RB-1@) - @SHW@'d1;
     2'd2: m_lo = @SHW@'d127;
-    default: m_lo = @SHW@'d255;
+    default: m_lo = (@SHW@'d1 << @PB@) - @SHW@'d1;
   endcase
   wire [@SHW-1@:0] m_hi = ~m_lo;
   wire so_neg = sh_out[@SHW-1@];
@@ -539,7 +539,7 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
         4'd5: begin nr_q0 = {1'b0, recip_d}; nr_u = mp0[32:16]; nph = 4'd6; end
         4'd6: begin nr_q1 = mp0[33:16]; nph = 4'd7; end
         4'd7: begin                                     // p8 = p * 255 / sum
-          t_ra = f_attn_saddr + ci_t; t_we = 1'b1; t_wa = f_attn_saddr + ci_t; t_wd = {{(@TB-8@){1'b0}}, po[7:0]};
+          t_ra = f_attn_saddr + ci_t; t_we = 1'b1; t_wa = f_attn_saddr + ci_t; t_wd = {{(@TB-PB@){1'b0}}, po[@PB-1@:0]};
           nci = ci + 1'b1;
           if (ci == a_pos) begin nci = 0; nph = 4'd8; ncj = 0; nacc = 0; nab = f_attn_kbase; end
         end
@@ -720,10 +720,11 @@ def vu_widths(lay: Layout, nsh_acc_extra=0):
     acc_norm = 2 * (lay.res_bits - 1) + clog2(lay.dim) + 2
     acc_qk = 14 + clog2(hd) + 2                      # q.k (int8 x int8)
     acc_sum = 15 + clog2(ctx + 1) + 2                # softmax sum of 16-bit exp2 values
-    acc_pv = 8 + 7 + clog2(ctx + 1) + 2              # sum p8 * v
+    pb = getattr(lay, "pbits", 8)
+    acc_pv = pb + 7 + clog2(ctx + 1) + 2             # sum p * v
     acc_gate = lay.t_bits + 18                        # |silu * h3| (dynamic SILU shift)
     accw = max(acc_norm, acc_qk, acc_sum, acc_pv, acc_gate, 26)
-    maw = max(26, lay.t_bits + 2, lay.res_bits + 1)
+    maw = max(26, lay.t_bits + 2, lay.res_bits + 1, 17 + pb)
     mbw = max(20, lay.t_bits)
     pw = maw + mbw
     pnw = max(pw + 1, accw + 1, lay.t_bits + 2)
@@ -775,7 +776,7 @@ def generate(prog: Program, out_dir, L=4, F=16, nmul=1):
              CNTW=bits_for(lay.kmax // L + 2), ACCMV=accw_mv, PRW=max(56, accw_mv + 22),
              CIW=ciw, CJW=bits_for(max(lay.hd, lay.rot.bit_length(), 4)), CKW=bits_for(lay.kmax // lay.rot),
              DIM=lay.dim, HD=lay.hd, HP=lay.hd // 2, KVDIM=lay.kv_dim, ROT=lay.rot, ROT_L=lay.rot.bit_length() - 1,
-             NSH=lay.nsh, NMUL=nmul, OW=max(lay.t_bits, lay.res_bits),
+             NSH=lay.nsh, NMUL=nmul, OW=max(lay.t_bits, lay.res_bits), PB=getattr(lay, "pbits", 8),
              LS_T=LS_T, LS_RES=LS_RES, LS_127=LS_127, LS_255=LS_255,
              SH_POST=SH_POST, SH_NORM=SH_NORM, SH_EXP2=SH_EXP2, **vw, **{o: OPCODE[o] for o in OPCODE})
     mul = {"MUL_TOKD": cmul("tok_x", lay.dim, C["EMA"]), "MUL_POSK": cmul("pos_k", lay.kv_dim, C["KVA"]),

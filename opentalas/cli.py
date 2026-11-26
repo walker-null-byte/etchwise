@@ -102,7 +102,7 @@ def cmd_transformer(a):
              do_synth=not a.no_synth, n_held=a.held, rot=a.rot, nmul=a.nmul, tok=a.tok, data=a.data,
              do_quality=not a.no_quality, n_cal=a.n_cal, n_shift_cal=a.n_shift_cal, trace_ops=a.trace_ops,
              reuse=a.reuse, res_bits=a.res_bits, t_bits=a.t_bits,
-             hw=dict(dyn=tuple(s for s in a.dyn.split(",") if s), gdyn=a.gdyn, wide_h3=a.wide_h3))
+             hw=dict(dyn=tuple(s for s in a.dyn.split(",") if s), gdyn=a.gdyn, wide_h3=a.wide_h3, pbits=a.pbits))
 
 
 def main(argv=None):
@@ -185,6 +185,7 @@ def main(argv=None):
                                              "per-token dynamic power-of-two shift; 'attn,o,ffn,down,head' for all")
     t.add_argument("--gdyn", action="store_true", help="per-token dynamic SILU gate shift")
     t.add_argument("--wide-h3", action="store_true", help="t_bits-wide h3 (w3 output) and gate target")
+    t.add_argument("--pbits", type=int, default=8, help="softmax probability width (8..16 bits)")
     t.set_defaults(fn=cmd_transformer)
     a = p.parse_args(argv)
     return a.fn(a) or 0

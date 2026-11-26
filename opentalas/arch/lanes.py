@@ -273,12 +273,22 @@ def entropy(probs: dict):
 
 
 def encode_words(code: HuffCode, qs, F, pad_words=3):
-    bits = []
-    for q in qs:
-        c, l = code.enc[int(q)]
-        bits += [(c >> (l - 1 - i)) & 1 for i in range(l)]
-    bits += [0] * ((-len(bits)) % F + pad_words * F)
-    return [int("".join(map(str, bits[i:i + F])), 2) for i in range(0, len(bits), F)], len(bits)
+    """Huffman-encode the symbol sequence ``qs`` MSB first into F-bit words (vectorised).  Returns (words, nbits)."""
+    qs = np.asarray(qs, dtype=np.int64).ravel()
+    syms = sorted(code.enc)
+    lo = syms[0]
+    cv = np.zeros(syms[-1] - lo + 1, dtype=np.int64)
+    lv = np.zeros(syms[-1] - lo + 1, dtype=np.int64)
+    for s, (c, l) in code.enc.items():
+        cv[s - lo], lv[s - lo] = c, l
+    c, l = cv[qs - lo], lv[qs - lo]
+    assert len(qs) == 0 or l.min() > 0, "symbol without a code"
+    lmax = int(l.max()) if len(qs) else 1
+    j = np.arange(lmax)[None, :]
+    bits = ((c[:, None] >> np.maximum(l[:, None] - 1 - j, 0)) & 1)[j < l[:, None]].astype(np.uint8)
+    bits = np.concatenate([bits, np.zeros((-len(bits)) % F + pad_words * F, dtype=np.uint8)])
+    w = bits.reshape(-1, F).astype(np.int64) @ (1 << np.arange(F - 1, -1, -1, dtype=np.int64))
+    return [int(v) for v in w], len(bits)
 
 
 def _huffdec_module(code: HuffCode, F) -> str:
