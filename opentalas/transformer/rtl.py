@@ -347,7 +347,7 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
   reg acc_clr, acc_sub;
   wire signed [@MAW+MBW-1@:0] mp0 = ma0 * mb0;
 @MP1@
-  wire signed [@ACCW-1@:0] acc_sum = (acc_clr ? {@ACCW@{1'b0}} : acc) + (acc_sub ? -mp0 : mp0);
+  wire signed [@ACCW-1@:0] acc_sum = (acc_clr ? $signed({@ACCW@{1'b0}}) : acc) + (acc_sub ? -mp0 : mp0);
   always @* begin
     ma0 = 0; mb0 = 0; ma1 = 0; mb1 = 0; acc_clr = 1'b0; acc_sub = 1'b0;
     if (o_embed) begin ma0 = emb_d; mb0 = {1'b0, embm_d}; end

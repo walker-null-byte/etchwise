@@ -252,9 +252,9 @@ commit and reproduces section 6):
 |---|---:|---:|---:|---:|---:|
 | sequencer | 93 | 1,606 | 92 | 1,572 | 1,572 |
 | matvec engine (4 lanes + requant) | 9,585 | 71,272 | 9,603 | 71,406 | 71,406 |
-| **vector unit** | **41,542** | **267,282** | **11,446** | **72,362** | **89,854** |
-| top minus sum of blocks | - | -14,238 | - | -3,464 | -4,038 |
-| **Total logic** | 48,889 | **325,922** | 20,378 | **141,876** | **158,794** |
+| **vector unit** | **41,542** | **267,282** | **11,484** | **72,572** | **89,816** |
+| top minus sum of blocks | - | -14,238 | - | -3,644 | -3,958 |
+| **Total logic** | 48,889 | **325,922** | 20,405 | **141,906** | **158,836** |
 | cycles / token (64-step run) | | 118,110 | | 118,590 | 118,110 |
 
 With NMUL=1 the vector unit is 3.7x smaller (-73%) and the whole core 2.3x smaller (-56%) for +0.4% cycles; NMUL=2
@@ -302,21 +302,41 @@ Logic, L=16, ROM/RAM blackboxed (same cell table):
 | top minus sum of blocks | | | -3,418 |
 | **Total logic** | 30,432 | 1,351 | **231,890** |
 
-The vector unit grew only 6% (72,362 to 76,974 transistors) from dim 64 / 5 layers to dim 288 / 6 layers: its size is set
+The vector unit grew only 6% (72,362 to 76,974 transistors; the 15M figures were synthesised before a sign-extension fix that moved the 260K vector unit from 72,362 to 72,572, +0.3%, without changing any function at these widths) from dim 64 / 5 layers to dim 288 / 6 layers: its size is set
 by datapath widths, not by model size.  Storage (bits): RAM 7.16 M (KV 7.08 M at ctx 256, 42.98 M transistors at 6T/bit),
 ROM 124.8 M (weights 49.9 M, embedding 73.7 M, scales 0.40 M, cos/sin 0.20 M).  At this size the KV cache and the
 embedding table, not the logic, dominate the die.
 
 ### 9.5 SmolLM2-135M (stretch, golden model only)
 
-SMOL_PLACEHOLDER
+`opentalas transformer --model <HF dir> --data ... --res-bits 24 --t-bits 24 --n-cal 12 --held 6` loads a HuggingFace Llama
+`safetensors` checkpoint (`model.py: load_hf_llama`; gate/up/down = w1/w3/w2, tied embeddings reused as the head, rope_theta
+100000, rotate-half RoPE converted by permuting wq / wk rows) and runs the same compile + golden evaluation.  No RTL was
+generated or simulated for it (flow stops after quality).  The loader's float model matches `transformers` to 4.7e-5 on
+SmolLM2-135M logits (max abs, 12 tokens, logit scale 32) and to 1e-4 on a tiny random model (unit test).
+
+| Item | Value |
+|---|---|
+| Model | dim 576, 30 layers, 9 heads / 3 KV heads, head_dim 64, hidden 1536, vocab 49152; 134.5 M block + head weights |
+| Compile | rot 64 (576 = 9 x 64, no padding), alpha 0.55, 3.019 b/w (3.031 with row steps), 30-symbol shared code, 1117 microcode ops; 714 s with the calibration cache (about 1000 s for Hessians + GPTQ) |
+| Calibration / evaluation size | small: 12 calibration stories (2,351 tokens), 6 held-out stories (1,113 tokens) because the numpy float model needs about 0.3 s per token; read the perplexities as indicative |
+| Perplexity (1,113 tokens) | float 8.326, float + ECSQ 10.537, **integer golden 14.400** (1.37x float+ECSQ, 1.73x float) |
+| Top-1 on 92 float-generated tokens | ECSQ-float vs float 0.717, golden vs float 0.609, golden vs ECSQ-float 0.663 |
+
+The residual stream of SmolLM2 has massive activations (calibrated max |x| = 19,813 against typical values near 1).
+With the default 16-bit RES the compiler picks `res_frac = 0` and the integer golden model collapses (perplexity
+346,074 on the same data, float+ECSQ unaffected at 10.54).  Widening RES and T to 24 bits (`res_bits`/`t_bits`, which
+required making the wo / w2 output width follow `t_bits`) gives `res_frac = 8` and the 14.4 above.  The remaining 1.37x
+over float+ECSQ is much larger than for the stories models and was not investigated (candidate causes: int8 activation
+quantisation with those outliers, int8 KV, 8-bit probabilities, the small calibration set).  So a SmolLM2-class core needs
+24-bit RES/T RAMs at least; the area cost of that was not measured.
 
 ### 9.6 Limitations of the generalised core
 
 - Supported: Llama-style blocks (RMSNorm, GQA with n_heads % n_kv_heads == 0, even head_dim, SwiGLU, no biases, RoPE with
   one theta).  Not supported: attention / MLP biases, QK-norm, RoPE scaling (Llama-3.1 / YaRN), sliding windows, MoE.
-- Lanes: power of two, no larger than `rot`; `rot` a power of two >= 4.  res_bits / t_bits are parameters but only 16 / 20
-  are exercised in RTL simulation.
+- Lanes: power of two, no larger than `rot`; `rot` a power of two >= 4.  res_bits / t_bits are parameters; RTL simulation
+  covers 16/20 (stories models, random configs) and 24/24 (random config `wide24`).
 - 15M-weight ROM images (embedding: 9.2 M words) are emitted from Python lists and take about 45 s; the per-row matvec
   overhead (2 cycles per row) is about 10% of the head's time at L=16 and grows with L.
 - Attention is still one MAC per cycle (one K/V read port) and dominates cycles at long context; NMUL=2 only speeds RoPE.

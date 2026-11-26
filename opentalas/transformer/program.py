@@ -269,7 +269,7 @@ def build_program(cfg: Config, qm: QModel, sc: Scales, qsh: dict, ctx: int = 256
     # eps in the units of m = (sum x^2 >> nsh): real eps 1e-5 corresponds to 1e-5 * dim / 2^nsh
     eps = max(1, int(round(1e-5 * 2.0 ** (2 * rf) * lay.dim / 2.0 ** lay.nsh)))
     step = qm.emb_step
-    SHe = int(np.clip(math.floor(math.log2((2.0 ** (lay.res_bits) - 1) / (step.max() * 2 ** rf))), 1, 15))
+    SHe = int(np.clip(math.floor(math.log2(65535.0 / (step.max() * 2 ** rf))), 1, 15))
     emb_m = np.rint(step * 2 ** rf * 2 ** SHe).astype(np.int64)
     assert emb_m.max() < 1 << 16
     hd, nh, nkv, hid = lay.hd, lay.nh, lay.nkv, lay.hid
@@ -315,7 +315,7 @@ def build_program(cfg: Config, qm: QModel, sc: Scales, qsh: dict, ctx: int = 256
                 Ma=Ma, Sa=Sa, shO=sc.shO)
         add("FWHT", base=lay.T_O, nblk=lay.K_q // lay.rot, nvalid=lay.q_dim, sbase=sbase[S + "o"])
         add("QUANT", src=lay.T_O, n=lay.K_q, sh=qsh[S + "o"], _site=S + "o")
-        mv(S + "wo", 0, cfg.dim, sX_of(S + "o", 1.0), 2.0 ** rf, 20, DSEL_T, lay.T_OUT)
+        mv(S + "wo", 0, cfg.dim, sX_of(S + "o", 1.0), 2.0 ** rf, lay.t_bits, DSEL_T, lay.T_OUT)
         add("ADD", src=lay.T_OUT)
         sF = sX_of(S + "ffn", tq)
         norm_block(S + "ffn")
@@ -325,7 +325,7 @@ def build_program(cfg: Config, qm: QModel, sc: Scales, qsh: dict, ctx: int = 256
         add("FWHT", base=lay.T_A, nblk=lay.K_hid // lay.rot, nvalid=lay.K_hid, sbase=sbase[S + "down"])
         add("QUANT", src=lay.T_A, n=lay.K_hid, sh=qsh[S + "down"], _site=S + "down")
         cg = 256.0 * sc.s3[l] / 2.0 ** sc.shg[l]
-        mv(S + "w2", 0, cfg.dim, sX_of(S + "down", cg), 2.0 ** rf, 20, DSEL_T, lay.T_OUT)
+        mv(S + "w2", 0, cfg.dim, sX_of(S + "down", cg), 2.0 ** rf, lay.t_bits, DSEL_T, lay.T_OUT)
         add("ADD", src=lay.T_OUT)
     norm_block("head")
     mv("head", 0, cfg.vocab_size, sX_of("head", tq), sc.logit_scale, 24, DSEL_ARG, 0)

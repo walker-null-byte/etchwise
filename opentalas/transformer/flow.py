@@ -53,7 +53,7 @@ def evaluate_quality(c: Compiled, log=print, n_held=40, gen_len=200, n_prompts=l
     q["top1_golden_vs_float"], _ = quality.top1_agreement(ff, quality.golden_stepper(core), seqs)
     q["top1_golden_vs_ecsq"], _ = quality.top1_agreement(quality.float_stepper(fq), quality.golden_stepper(core), seqs)
     q["top1_tokens"] = n1
-    log(f"  top-1 agreement on {len(seqs)} float-generated 200-token continuations ({n1} tokens): "
+    log(f"  top-1 agreement on {len(seqs)} float-generated {gen_len}-token continuations ({n1} tokens): "
         f"ECSQ-float vs float {q['top1_ecsq_vs_float']:.3f}, golden vs float {q['top1_golden_vs_float']:.3f}, "
         f"golden vs ECSQ-float {q['top1_golden_vs_ecsq']:.3f}")
     gg = golden_generate(core, [sp.bos_id()] + sp.encode(PROMPTS[0]), min(80, gen_len))

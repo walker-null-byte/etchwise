@@ -14,7 +14,7 @@ from opentalas.transformer.program import Layout
 
 BUILD = Path(__file__).resolve().parent.parent / "build"
 
-# name -> (config, rot, nmul, lanes)
+# name -> (config, rot, nmul, lanes[, res_bits, t_bits])
 CASES = {
     # dim 48 = 3 x 16 (not a power of two, no padding), head_dim 12, GQA 4/2, hidden 100 -> 112, rotation block 16
     "gqa_hd12": (Config(dim=48, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=100, hidden_dim=100, max_seq_len=16),
@@ -25,14 +25,17 @@ CASES = {
     # dim 48 padded to 64 with block 32 (zero-filled rotation lanes), MHA with head_dim 24, 2 multipliers
     "padded_mha": (Config(dim=48, n_layers=1, n_heads=2, n_kv_heads=2, vocab_size=64, hidden_dim=90, max_seq_len=16),
                    32, 2, 2),
+    # wider residual / scratch RAMs (24 bit) as needed for models with large residual outliers
+    "wide24": (Config(dim=48, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=100, hidden_dim=100, max_seq_len=16),
+               16, 1, 4, 24, 24),
 }
 
 
-def _compile(cfg, rot, seed=0):
+def _compile(cfg, rot, seed=0, res_bits=16, t_bits=20):
     w = random_weights(cfg, seed=seed + 1)
     rng = np.random.default_rng(5 + seed)
     cal = [list(map(int, rng.integers(0, cfg.vocab_size, 14))) for _ in range(8)]
-    c = compile_from(cfg, w, cal, ctx=16, rot=rot, verbose=False, n_shift_cal=3)
+    c = compile_from(cfg, w, cal, ctx=16, rot=rot, verbose=False, n_shift_cal=3, res_bits=res_bits, t_bits=t_bits)
     return c, rng
 
 
@@ -79,8 +82,8 @@ def test_golden_close_to_float_on_random_model():
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_rtl_bit_exact_random_config(name):
-    cfg, rot, nmul, L = CASES[name]
-    c, rng = _compile(cfg, rot)
+    cfg, rot, nmul, L, *bits = CASES[name]
+    c, rng = _compile(cfg, rot, *([0] + bits if bits else []))
     out = BUILD / f"tf_param_{name}"
     meta = rtl.generate(c.prog, out, L=L, nmul=nmul)
     sim.build(out, meta)
