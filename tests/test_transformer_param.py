@@ -14,7 +14,8 @@ from opentalas.transformer.program import Layout
 
 BUILD = Path(__file__).resolve().parent.parent / "build"
 
-# name -> (config, rot, nmul, lanes[, res_bits, t_bits])
+# name -> (config, rot, nmul, lanes[, res_bits, t_bits[, hw options[, outliers]]])
+DYN = dict(dyn=("attn", "o", "ffn", "down", "head"), gdyn=True, wide_h3=True)
 CASES = {
     # dim 48 = 3 x 16 (not a power of two, no padding), head_dim 12, GQA 4/2, hidden 100 -> 112, rotation block 16
     "gqa_hd12": (Config(dim=48, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=100, hidden_dim=100, max_seq_len=16),
@@ -28,14 +29,33 @@ CASES = {
     # wider residual / scratch RAMs (24 bit) as needed for models with large residual outliers
     "wide24": (Config(dim=48, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=100, hidden_dim=100, max_seq_len=16),
                16, 1, 4, 24, 24),
+    # per-token dynamic QUANT / SILU shifts, wide h3, on a model with injected massive activations (BOS-like token
+    # with a huge residual channel and a huge gate channel), 24-bit RES / T
+    "dyn_outlier24": (Config(dim=48, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=100, hidden_dim=100,
+                             max_seq_len=16), 16, 1, 4, 24, 24, DYN, True),
+    # the same arithmetic at the default 16 / 20 bit widths, two multipliers, rotation block 8
+    "dyn_hd20": (Config(dim=40, n_layers=2, n_heads=4, n_kv_heads=2, vocab_size=300, hidden_dim=72, max_seq_len=16,
+                        rope_theta=50000.0, head_dim_override=20), 8, 2, 8, 16, 20, DYN, True),
 }
 
 
-def _compile(cfg, rot, seed=0, res_bits=16, t_bits=20):
+def outlier_weights(cfg, w):
+    """Massive activations: token 0 writes a huge value to residual channel 3 and makes gate channel 5 huge in
+    layer 0 (like the attention-sink token of SmolLM2)."""
+    w["tok_emb"][0, 3] = 300.0
+    w["layers"][0]["w1"][5, 3] = 2.0
+    w["layers"][0]["w3"][5, 3] = 2.0
+    return w
+
+
+def _compile(cfg, rot, seed=0, res_bits=16, t_bits=20, hw=None, outliers=False):
     w = random_weights(cfg, seed=seed + 1)
+    if outliers:
+        w = outlier_weights(cfg, w)
     rng = np.random.default_rng(5 + seed)
-    cal = [list(map(int, rng.integers(0, cfg.vocab_size, 14))) for _ in range(8)]
-    c = compile_from(cfg, w, cal, ctx=16, rot=rot, verbose=False, n_shift_cal=3, res_bits=res_bits, t_bits=t_bits)
+    cal = [[0] + list(map(int, rng.integers(0, cfg.vocab_size, 13))) for _ in range(8)]
+    c = compile_from(cfg, w, cal, ctx=16, rot=rot, verbose=False, n_shift_cal=3, res_bits=res_bits, t_bits=t_bits,
+                     hw=hw)
     return c, rng
 
 
@@ -82,14 +102,14 @@ def test_golden_close_to_float_on_random_model():
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_rtl_bit_exact_random_config(name):
-    cfg, rot, nmul, L, *bits = CASES[name]
-    c, rng = _compile(cfg, rot, *([0] + bits if bits else []))
+    cfg, rot, nmul, L, *more = CASES[name]
+    c, rng = _compile(cfg, rot, 0, *more)
     out = BUILD / f"tf_param_{name}"
     meta = rtl.generate(c.prog, out, L=L, nmul=nmul)
     sim.build(out, meta)
     core = GoldenCore(c.prog, c.qm)
-    toks = [int(x) for x in rng.integers(0, cfg.vocab_size, 6)]
-    r = sim.verify(core, out, toks, trace_ops=40, trace_step=3)
+    toks = [0] + [int(x) for x in rng.integers(0, cfg.vocab_size, 5)]
+    r = sim.verify(core, out, toks, trace_ops=60, trace_step=3)
     assert r["bit_exact"], r["mismatches"][:3]
     assert r["tok_match"] == r["logit_match"] == r["kv_match"] == len(toks) and r["trace_ok"]
     for f in ("design.cc", "design.h", "sim.bin"):

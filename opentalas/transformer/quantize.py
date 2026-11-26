@@ -89,52 +89,41 @@ class QModel:
 
 
 # --------------------------------------------------------------------------------------- calibration
-def collect_hessians(model: FloatModel, seqs, rot=ROT_BLOCK, chunk=1024):
+def collect_hessians(model: FloatModel, seqs, rot=ROT_BLOCK):
     """Sum of x x^T of every linear input (hardware-domain vectors: gain-free normalised activations, attention
     output, SwiGLU gate; each zero padded to a multiple of ``rot``) over calibration sequences, plus float-intermediate
-    maxima. Vectors are buffered and accumulated with BLAS in chunks.  Returns (H dict site -> [K,K], stats dict)."""
+    maxima. Each sequence runs as one batched (teacher-forced) forward.  Returns (H dict site -> [K,K], stats dict)."""
     cfg = model.cfg
     nl, nh, nkv, hd = cfg.n_layers, cfg.n_heads, cfg.n_kv_heads, cfg.head_dim
     Kd, Kq, Kh = pad_to(cfg.dim, rot), pad_to(nh * hd, rot), pad_to(cfg.hidden_dim, rot)
-    H, buf, n_tok = {}, {}, 0
+    H, n_tok = {}, 0
     st = dict(qr=np.zeros(nl), kr=np.zeros((nl, nkv)), v=np.zeros((nl, nkv)), o=np.zeros((nl, nh)),
               h1=np.zeros(nl), h3=np.zeros(nl), gate=np.zeros(nl), res=0.0, logits=0.0)
 
-    def flush(site):
-        X = np.array(buf.pop(site))
+    def add(site, X, K):
+        X = np.pad(X, ((0, 0), (0, K - X.shape[1])))
         H[site] = H.get(site, 0) + X.T @ X
 
-    def add(site, v, K):
-        b = buf.setdefault(site, [])
-        b.append(np.pad(v, (0, K - len(v))))
-        if len(b) >= chunk:
-            flush(site)
-
     for ids in seqs:
-        cache = model.new_cache()
-        for pos, t in enumerate(ids):
-            tr = {}
-            lg = model.step(t, pos, cache, tr)
-            st["logits"] = max(st["logits"], float(np.abs(lg).max()))
-            st["res"] = max(st["res"], float(np.abs(model.w["tok_emb"][t]).max()))
-            for l in range(nl):
-                add(f"l{l}.attn", tr[f"l{l}.attn_in"], Kd)
-                add(f"l{l}.o", tr[f"l{l}.attn_o"], Kq)
-                add(f"l{l}.ffn", tr[f"l{l}.ffn_in"], Kd)
-                add(f"l{l}.down", tr[f"l{l}.gate"], Kh)
-                st["qr"][l] = max(st["qr"][l], np.abs(tr[f"l{l}.qr"]).max())
-                st["kr"][l] = np.maximum(st["kr"][l], np.abs(tr[f"l{l}.kr"]).max(1))
-                st["v"][l] = np.maximum(st["v"][l], np.abs(tr[f"l{l}.v"]).max(1))
-                st["o"][l] = np.maximum(st["o"][l], np.abs(tr[f"l{l}.attn_o"].reshape(nh, hd)).max(1))
-                for k in ("h1", "h3", "gate"):
-                    st[k][l] = max(st[k][l], np.abs(tr[f"l{l}.{k}"]).max())
-                for k in ("res_attn", "res_ffn"):
-                    st["res"] = max(st["res"], float(np.abs(tr[f"l{l}.{k}"]).max()))
-            add("head", tr["head_in"], Kd)
-            n_tok += 1
-    for site in list(buf):
-        if buf[site]:
-            flush(site)
+        tr = {}
+        lg = model.forward_seq(list(ids), tr)
+        st["logits"] = max(st["logits"], float(np.abs(lg).max()))
+        st["res"] = max(st["res"], float(np.abs(model.w["tok_emb"][np.asarray(ids)]).max()))
+        for l in range(nl):
+            add(f"l{l}.attn", tr[f"l{l}.attn_in"], Kd)
+            add(f"l{l}.o", tr[f"l{l}.attn_o"], Kq)
+            add(f"l{l}.ffn", tr[f"l{l}.ffn_in"], Kd)
+            add(f"l{l}.down", tr[f"l{l}.gate"], Kh)
+            st["qr"][l] = max(st["qr"][l], np.abs(tr[f"l{l}.qr"]).max())
+            st["kr"][l] = np.maximum(st["kr"][l], np.abs(tr[f"l{l}.kr"]).max((0, 2)))
+            st["v"][l] = np.maximum(st["v"][l], np.abs(tr[f"l{l}.v"]).max((0, 2)))
+            st["o"][l] = np.maximum(st["o"][l], np.abs(tr[f"l{l}.attn_o"].reshape(-1, nh, hd)).max((0, 2)))
+            for k in ("h1", "h3", "gate"):
+                st[k][l] = max(st[k][l], np.abs(tr[f"l{l}.{k}"]).max())
+            for k in ("res_attn", "res_ffn"):
+                st["res"] = max(st["res"], float(np.abs(tr[f"l{l}.{k}"]).max()))
+        add("head", tr["head_in"], Kd)
+        n_tok += len(ids)
     st["n_tok"] = n_tok
     return {k: v / n_tok for k, v in H.items()}, st
 
@@ -175,7 +164,8 @@ def quantize_model(cfg: Config, w: dict, H: dict, alpha=0.55, qmax=31, seed=0, g
             codes = _rows_gptq(Wr, R.rotate_hessian(Hh), steps, qmax)
         else:
             codes = ecsq.ecsq_rtn(Wr, steps, qmax)
-        tensors[name] = QTensor(name, site, codes, e4m3_encode(steps / g), g, W.shape[0], K)
+        assert np.abs(codes).max() <= 127
+        tensors[name] = QTensor(name, site, codes.astype(np.int8), e4m3_encode(steps / g), g, W.shape[0], K)
 
     for l, L in enumerate(w["layers"]):
         for n in ("wq", "wk", "wv"):
@@ -207,9 +197,10 @@ def hash_seed(s: str) -> int:
 def build_shared_code(qm: QModel, lmax=12, qbits=6):
     """One canonical Huffman code (shared by all tensors) from the global histogram; returns lanes.HuffCode."""
     from ..arch import lanes
-    allc = np.concatenate([t.codes.ravel() for t in qm.tensors.values()])
-    qmin, qmx = int(allc.min()), int(allc.max())
-    counts = np.bincount(allc - qmin, minlength=qmx - qmin + 1)
+    qmin = min(int(t.codes.min()) for t in qm.tensors.values())
+    qmx = max(int(t.codes.max()) for t in qm.tensors.values())
+    counts = sum(np.bincount((t.codes.astype(np.int64) - qmin).ravel(), minlength=qmx - qmin + 1)
+                 for t in qm.tensors.values())
     probs = {int(qmin + i): float(c) / counts.sum() for i, c in enumerate(counts) if c > 0}
     if len(probs) < 2:
         probs = {0: 0.5, 1: 0.5}
@@ -224,7 +215,9 @@ def bit_budget(qm: QModel):
     tot_n = tot_g = tot_t = tot_h = tot_s = 0
     for n, t in qm.tensors.items():
         c = t.codes
-        glob = sum(code.enc[int(v)][1] for v in c.ravel())
+        lo = int(c.min())
+        hist = np.bincount((c.astype(np.int64) - lo).ravel())
+        glob = int(sum(int(k) * code.enc[lo + i][1] for i, k in enumerate(hist) if k))
         st = ecsq.code_stats(c, rows=t.rows)
         out[n] = dict(n=c.size, bpw_global=glob / c.size, bpw_tensor=st.huffman, entropy=st.entropy)
         tot_n += c.size

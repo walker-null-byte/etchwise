@@ -20,9 +20,10 @@ config; defaults below are for stories260K (dim 64, head_dim 8, rot 64).
  T (scratch)     int(t_bits=20) saturating                   vector scratch RAM, Layout.t_depth words
  FWHT            unnormalised +-1 butterflies, saturating    random signs first (1 bit/channel ROM), ``rot``-point blocks
                                                              (rot = 64 default); lanes >= nvalid are zeroed first
- QUANT           XQ = sat127((T + 2^(sh-1)) >> sh)           sh calibrated per site; XQ = int8 matvec input
+ QUANT           XQ = sat127((T + 2^(sh-1)) >> sh)           sh calibrated per site (static), or per token (dyn):
+                                                             sh = max(sh_field, bitlen(max|T|) - 7); XSH := sh
  matvec          q (int6, Huffman) x XQ int8 -> acc          L lanes, one row at a time; acc width clog2(31*127*Kmax)+2
- requant         y = sat_ob((acc*m4*Mt + 2^(S-1)) >> S)      S = SH - she; (m4,she) from the E4M3 row step; Mt u16
+ requant         y = sat_ob((acc*m4*Mt + 2^(S-1)) >> S)      S = SH - she - XSH; (m4,she) E4M3 row step; Mt u16
  q / k           int20 (matvec, scale s16) -> ROPE -> int8   ROPE: Q14 cos/sin, out = sat127((a c - b s + rnd) >> (14+sh))
  v               int8 straight from the matvec into VC       static per-layer per-kv-head scale
  KV cache        int8 (KC, VC), static per layer/head scale  address ((l*ctx + pos)*kv_dim + kvh*head_dim + j)
@@ -33,6 +34,8 @@ config; defaults below are for stories260K (dim 64, head_dim 8, rot 64).
  p.V             acc = sum p8 v (int32);  O = sat20((acc + 2^(shO-1)) >> shO)   per-head scale folded into wo columns
  SiLU            h1 int16 at 64 LSB/unit; LUT1024 on [-8,8) (Q8 out), x>=8: 4 h1, x<-8: 0
  gate            g = sat20((silu_q8 * h3 + 2^(shg-1)) >> shg)        h3 int16 (calibrated scale); zero padded to a multiple of rot
+                 dyn: shg = max(shg_field, bitlen(max|silu_q8*h3|) - gt) per token.  ESH := shg; the next QUANT
+                 sets XSH = its shift + ESH and clears ESH
  residual add    RES = sat(res_bits)(RES + T)
  logits          int24 = requant of the head matvec (4096 LSB per unit); argmax strict '>' (first max wins)
 """
@@ -114,18 +117,30 @@ def op_fwht(v, signs_neg, nblk, nvalid=None, rot=64, t_lim=T_LIM):
 
 
 def op_quant(v, sh):
-    return sat(rshr(v.astype(np.int64), sh), 127)
+    v = v.astype(np.int64)
+    return sat(rshr(v, sh) if sh > 0 else v, 127)
 
 
-def op_mv_rows(C, x, step_bytes, Mt, SH, ob):
-    """C [rows, K] int codes (or an exact float copy of them), x int8 [K]; per-row requant."""
+def quant_shift(v, sh_min, dyn):
+    """Shift of a QUANT op: the static ``sh`` field, or (dyn) the per-token shift max(sh, bitlen(max|v|) - 7), so the
+    largest element maps to [64, 127] (it may round up to 128 and saturate to 127)."""
+    if not dyn:
+        return int(sh_min)
+    mx = int(np.abs(v).max()) if len(v) else 0
+    return max(int(sh_min), mx.bit_length() - 7)
+
+
+def op_mv_rows(C, x, step_bytes, Mt, SH, ob, xsh=0):
+    """C [rows, K] int codes (or an exact float copy of them), x int8 [K]; per-row requant with right shift
+    SH - she - xsh (xsh: shift of the QUANT that produced x)."""
     if C.dtype.kind == "f":
         acc = np.rint(C @ x.astype(C.dtype)).astype(np.int64)
     else:
         acc = C.astype(np.int64) @ x.astype(np.int64)
     m4, she = e4m3_fields(step_bytes)
     prod = acc * m4 * int(Mt)
-    S = SH - she
+    S = SH - she - xsh
+    assert np.all(S >= 1), "requant shift < 1"
     y = (prod + (np.int64(1) << (S - 1))) >> S
     lim = (1 << (ob - 1)) - 1
     return sat(y, lim), acc
@@ -158,11 +173,17 @@ def op_attn(q, K, V, Ma, Sa, shO, lut, t_lim=T_LIM):
     return sat(rshr(acc, shO) if shO else acc, t_lim), p8
 
 
-def op_silu_gate(h1, h3, shg, silu_lut, t_lim=T_LIM):
+def op_silu_gate(h1, h3, shg, silu_lut, t_lim=T_LIM, dyn=0, gt=12):
+    """-> (gate, shift).  Static: shift = shg.  Dynamic: shift = max(shg, bitlen(max |silu * h3|) - gt)."""
     h1 = h1.astype(np.int64)
     idx = np.clip(h1 + luts.SILU_RANGE, 0, 2 * luts.SILU_RANGE - 1)
     sa = np.where(h1 >= luts.SILU_RANGE, h1 << 2, np.where(h1 < -luts.SILU_RANGE, 0, silu_lut[idx]))
-    return sat(rshr(sa * h3.astype(np.int64), shg), t_lim)
+    prod = sa * h3.astype(np.int64)
+    sh = int(shg)
+    if dyn:
+        mx = int(np.abs(prod).max()) if len(prod) else 0
+        sh = max(sh, mx.bit_length() - int(gt))
+    return sat(rshr(prod, sh) if sh > 0 else prod, t_lim), sh
 
 
 # ---------------------------------------------------------------------------------------------------- core
@@ -197,6 +218,8 @@ class GoldenCore:
         self.RES = np.zeros(lay.dim, dtype=np.int64)
         self.T = np.zeros(lay.t_depth, dtype=np.int64)
         self.XQ = np.zeros(lay.kmax, dtype=np.int64)
+        self.XSH = 0                                        # shift of the last QUANT (register)
+        self.ESH = 0                                        # pending exponent of the T vector (SILU shift)
 
     def step(self, token, pos, snap=None):
         """Run the program for (token, pos). ``snap``: set of instruction indices after which to record the memory
@@ -224,12 +247,15 @@ class GoldenCore:
                 n, b = ins["n"], ins["src"]
                 if self.instrument is not None:
                     self.instrument.setdefault(idx, []).append(int(np.abs(T[b:b + n]).max()))
-                XQ[:n] = op_quant(T[b:b + n], ins["sh"])
+                qs = quant_shift(T[b:b + n], ins["sh"], ins.get("dyn", 0))
+                XQ[:n] = op_quant(T[b:b + n], qs)
+                self.XSH, self.ESH = qs + self.ESH, 0
+                assert self.XSH < 64, "XSH register is 6 bits"
             elif op == "MV":
                 t = self.qm.tensors[ins["_tensor"]]
                 r0, R, K = ins["_r0"], ins["rows"], ins["K"]
                 y, acc = op_mv_rows(self._codes(ins["_tensor"])[r0:r0 + R, :K], XQ[:K], t.step_bytes[r0:r0 + R],
-                                    ins["Mt"], ins["SH"], ins["ob"])
+                                    ins["Mt"], ins["SH"], ins["ob"], self.XSH)
                 if self.instrument is not None:
                     self.instrument.setdefault(idx, []).append(int(np.abs(y).max()))
                 if ins["dsel"] == P.DSEL_T:
@@ -261,7 +287,8 @@ class GoldenCore:
                 T[ins["oaddr"]:ins["oaddr"] + hd] = O
             elif op == "SILU":
                 nv, nt = ins["nvalid"], ins["ntotal"]
-                g = op_silu_gate(T[ins["h1"]:ins["h1"] + nv], T[ins["h3"]:ins["h3"] + nv], ins["shg"], self.lut["silu"], tl)
+                g, self.ESH = op_silu_gate(T[ins["h1"]:ins["h1"] + nv], T[ins["h3"]:ins["h3"] + nv], ins["shg"],
+                                           self.lut["silu"], tl, ins.get("dyn", 0), ins.get("gt", 12))
                 T[ins["dst"]:ins["dst"] + nt] = 0
                 T[ins["dst"]:ins["dst"] + nv] = g
             elif op == "ADD":

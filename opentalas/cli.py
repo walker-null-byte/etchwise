@@ -101,7 +101,8 @@ def cmd_transformer(a):
     run_flow(a.model, a.out, lanes=a.lanes, alpha=a.alpha, ctx=a.ctx, steps=a.steps, do_sim=not a.no_sim,
              do_synth=not a.no_synth, n_held=a.held, rot=a.rot, nmul=a.nmul, tok=a.tok, data=a.data,
              do_quality=not a.no_quality, n_cal=a.n_cal, n_shift_cal=a.n_shift_cal, trace_ops=a.trace_ops,
-             reuse=a.reuse, res_bits=a.res_bits, t_bits=a.t_bits)
+             reuse=a.reuse, res_bits=a.res_bits, t_bits=a.t_bits,
+             hw=dict(dyn=tuple(s for s in a.dyn.split(",") if s), gdyn=a.gdyn, wide_h3=a.wide_h3))
 
 
 def main(argv=None):
@@ -180,6 +181,10 @@ def main(argv=None):
     t.add_argument("--n-cal", type=int, default=150, help="calibration stories")
     t.add_argument("--n-shift-cal", type=int, default=12, help="stories used to calibrate QUANT shifts")
     t.add_argument("--trace-ops", type=int, default=60, help="ops of one decode step compared op-by-op against golden")
+    t.add_argument("--dyn", default="", help="comma list of matvec input sites (attn,o,ffn,down,head) whose QUANT uses a "
+                                             "per-token dynamic power-of-two shift; 'attn,o,ffn,down,head' for all")
+    t.add_argument("--gdyn", action="store_true", help="per-token dynamic SILU gate shift")
+    t.add_argument("--wide-h3", action="store_true", help="t_bits-wide h3 (w3 output) and gate target")
     t.set_defaults(fn=cmd_transformer)
     a = p.parse_args(argv)
     return a.fn(a) or 0

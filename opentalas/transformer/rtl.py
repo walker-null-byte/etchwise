@@ -166,6 +166,7 @@ endmodule
 # ------------------------------------------------------------------------------------------------ matvec engine
 MV = """
 module ot_mv (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [@KVA-1@:0] posk,
+  input [5:0] xsh,
   output reg adv,
   output [@XA-1@:0] xq_ra, input [@L*8-1@:0] xq_rd,
   output reg t_we, output reg [@TA-1@:0] t_wa, output reg signed [@TB-1@:0] t_wd,
@@ -201,10 +202,10 @@ module ot_mv (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
   ot_rom_scale u_scale (.a(rowctr), .d(sbyte));
   wire [3:0] se = sbyte[6:3];
   wire [3:0] m4 = {se != 4'd0, sbyte[2:0]};
-  wire [6:0] she = (se == 4'd0) ? 7'd0 : {3'd0, se} - 7'd1;
-  wire [6:0] rs = {1'b0, f_mv_SH} - she;                         // right shift >= 1
+  wire [7:0] she = (se == 4'd0) ? 8'd0 : {4'd0, se} - 8'd1;
+  wire [7:0] rs = {1'b0, f_mv_SH} - she - {2'd0, xsh};          // right shift >= 1 (SH - she - shift of the QUANT)
   wire signed [@PRW-1@:0] prod = $signed(acc) * $signed({1'b0, m4}) * $signed({1'b0, f_mv_Mt});
-  wire signed [@PRW-1@:0] yr = (prod + (@PRW@'sd1 <<< (rs - 7'd1))) >>> rs;
+  wire signed [@PRW-1@:0] yr = (prod + (@PRW@'sd1 <<< (rs - 8'd1))) >>> rs;
   wire signed [@PRW-1@:0] lim = (@PRW@'sd1 <<< (f_mv_ob - 6'd1)) - @PRW@'sd1;
   wire signed [@PRW-1@:0] yc = (yr > lim) ? lim : (yr < -lim) ? -lim : yr;
   wire fin = is_mv && ph == 2'd1;
@@ -260,7 +261,7 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
   output reg xq_we, output reg [@XA-1@:0] xq_wa, output reg [7:0] xq_wd,
   output reg kc_we, output reg [@KVA-1@:0] kc_wa, output reg [7:0] kc_wd,
   output reg [@KVA-1@:0] kc_ra, input signed [7:0] kc_rd,
-  output reg [@KVA-1@:0] vc_ra, input signed [7:0] vc_rd);
+  output reg [@KVA-1@:0] vc_ra, input signed [7:0] vc_rd, output reg [5:0] xsh);
 @FIELDS@
   // ---------------------------------------------------------------- state
   reg [3:0] ph;
@@ -336,6 +337,18 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
   assign exp2_a = a_d[7:0];
   wire [23:0] a_p255 = {t_rda[15:0], 8'd0} - {8'd0, t_rda[15:0]};
   wire [@CIW-1@:0] a_pos = pos;
+  // QUANT (dynamic shift)
+  wire signed [@TB@:0] q_t = t_rda;
+  wire [@ACCW-1@:0] q_abs = q_t[@TB@] ? -q_t : q_t;
+  wire [6:0] q_bl = (acc == 0) ? 7'd0 : {1'b0, lod_e} + 7'd1;              // bit length of the max
+  wire [5:0] q_dsh = (q_bl > {2'd0, f_quant_sh} + 7'd7) ? q_bl - 7'd7 : {1'b0, f_quant_sh};
+  wire q_last = ((ph == 4'd0 && !f_quant_dyn) || ph == 4'd2) && ci == f_quant_n - 1'b1;
+  reg [5:0] qs;                       // shift of the running QUANT (dynamic)
+  reg [5:0] esh;                      // pending exponent of the gate vector (SILU shift), added to xsh by QUANT
+  // SILU (dynamic shift)
+  wire [@ACCW-1@:0] g_abs = mp0[@MAW+MBW-1@] ? -mp0 : mp0;
+  wire [6:0] g_bl = (acc == 0) ? 7'd0 : {1'b0, lod_e} + 7'd1;
+  wire [5:0] g_dsh = (g_bl > {2'd0, f_silu_shg} + {2'd0, f_silu_gt}) ? g_bl - {2'd0, f_silu_gt} : {1'b0, f_silu_shg};
   // SILU
   wire signed [@TB-1@:0] s_h1 = t_rda;
   assign silu_a = s_h1[9:0] + 10'd512;
@@ -397,7 +410,7 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
       4'd1: pin = t_rda + t_rdb;
       default: pin = x0;
     endcase
-    if (o_quant) begin pin = t_rda; psh = f_quant_sh; plsel = @LS_127@; end
+    if (o_quant) begin pin = t_rda; psh = (ph == 4'd0) ? {1'b0, f_quant_sh} : qs; plsel = @LS_127@; end
     if (o_rope) begin
 @ROPE_PIN@
     end
@@ -409,7 +422,7 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
       4'd9: begin pin = acc; psh = f_attn_shO; end
       default: ;
     endcase
-    if (o_silu) begin pin = mp0; psh = f_silu_shg; end
+    if (o_silu) begin pin = mp0; psh = (ph == 4'd0) ? {1'b0, f_silu_shg} : esh; end
     if (o_add) begin pin = res_rd + t_rda; plsel = @LS_RES@; end
   end
   wire signed [@SHW-1@:0] sh_rnd = (psh == 6'd0) ? {@SHW@{1'b0}} : ({{(@SHW-1@){1'b0}}, 1'b1} << (psh - 6'd1));
@@ -488,8 +501,15 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
       endcase
     end
     if (o_quant) begin
-      t_ra = f_quant_src + ci_t; xq_we = 1'b1; xq_wa = ci[@XA-1@:0]; xq_wd = po[7:0]; nci = ci + 1'b1;
-      if (ci == f_quant_n - 1'b1) begin adv = 1'b1; nci = 0; end
+      t_ra = f_quant_src + ci_t;
+      if (ph == 4'd0 && f_quant_dyn) begin                   // dynamic: max |T| over the vector into acc
+        nacc = (ci == 0 || q_abs > acc) ? q_abs : acc; nci = ci + 1'b1;
+        if (ci == f_quant_n - 1'b1) begin nci = 0; nph = 4'd1; end
+      end else if (ph == 4'd1) nph = 4'd2;                    // shift = max(sh, bitlen(max) - 7) -> xsh
+      else begin                                              // XQ = sat127(round(T >> shift))
+        xq_we = 1'b1; xq_wa = ci[@XA-1@:0]; xq_wd = po[7:0]; nci = ci + 1'b1;
+        if (ci == f_quant_n - 1'b1) begin adv = 1'b1; nci = 0; nph = 4'd0; end
+      end
     end
     if (o_rope) begin
       t_ra = f_rope_src + {ci_t[@TA-2@:0], 1'b0}; t_rb = f_rope_src + {ci_t[@TA-2@:0], 1'b0} + 1'b1;
@@ -536,9 +556,15 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
     end
     if (o_silu) begin
       t_ra = f_silu_h1 + ci_t; t_rb = f_silu_h3 + ci_t;
-      t_we = 1'b1; t_wa = f_silu_dst + ci_t; t_wd = (ci < f_silu_nvalid) ? po : 0;
-      nci = ci + 1'b1;
-      if (ci == f_silu_ntotal - 1'b1) begin adv = 1'b1; nci = 0; end
+      if (ph == 4'd0 && f_silu_dyn) begin                    // dynamic: max |silu * h3| into acc
+        nacc = (ci == 0 || g_abs > acc) ? g_abs : acc; nci = ci + 1'b1;
+        if (ci == f_silu_nvalid - 1'b1) begin nci = 0; nph = 4'd1; end
+      end else if (ph == 4'd1) nph = 4'd2;                    // shift = max(shg, bitlen(max) - gt) -> esh
+      else begin
+        t_we = 1'b1; t_wa = f_silu_dst + ci_t; t_wd = (ci < f_silu_nvalid) ? po : 0;
+        nci = ci + 1'b1;
+        if (ci == f_silu_ntotal - 1'b1) begin adv = 1'b1; nci = 0; nph = 4'd0; end
+      end
     end
     if (o_add) begin
       res_ra = ci[@RW-1@:0]; t_ra = f_add_src + ci_t; res_we = 1'b1; res_wa = ci[@RW-1@:0]; res_wd = po[@RB-1@:0];
@@ -549,6 +575,10 @@ module ot_vu (input clk, input run, input [3:0] op, input [@UW-1@:0] ir, input [
   always @(posedge clk) begin
     if (!run) begin ph <= 4'd0; ci <= 0; cj <= 0; ck <= 0; end
     else begin ph <= nph; ci <= nci; cj <= ncj; ck <= nck; end
+    if (o_quant && ph == 4'd1) qs <= q_dsh;
+    if (o_quant && q_last) begin xsh <= ((ph == 4'd0) ? {1'b0, f_quant_sh} : qs) + esh; esh <= 6'd0; end
+    if (o_silu && ph == 4'd0 && !f_silu_dyn) esh <= {1'b0, f_silu_shg};
+    if (o_silu && ph == 4'd1) esh <= g_dsh;
     acc <= nacc; x0 <= nx0; x1 <= nx1; r_e <= nr_e; r_mt <= nr_mt; r_q0 <= nr_q0; r_u <= nr_u; r_q1 <= nr_q1; ab <= nab;
   end
 endmodule
@@ -660,7 +690,8 @@ module ot_core (input clk, input rst, input start, input [@TW-1@:0] token_in, in
   ot_ram_xq  u_xq  (.clk(clk), .we(xq_we), .wa(xq_wa), .wd(xq_wd), .ra(xq_ra_mv), .rd(xq_rd), .da(xq_da), .dd(xq_dd));
   ot_ram_kc  u_kc  (.clk(clk), .we(kc_we), .wa(kc_wa), .wd(kc_wd), .ra(kc_ra), .rd(kc_rd), .da(kv_da), .dd(kc_dd));
   ot_ram_vc  u_vc  (.clk(clk), .we(mv_vc_we), .wa(mv_vc_wa), .wd(mv_vc_wd), .ra(vc_ra), .rd(vc_rd), .da(kv_da), .dd(vc_dd));
-  ot_mv u_mv (.clk(clk), .run(run), .op(op), .ir(ir), .posk(posk), .adv(adv_mv), .xq_ra(xq_ra_mv), .xq_rd(xq_rd),
+  wire [5:0] xsh;
+  ot_mv u_mv (.clk(clk), .run(run), .op(op), .ir(ir), .posk(posk), .xsh(xsh), .adv(adv_mv), .xq_ra(xq_ra_mv), .xq_rd(xq_rd),
               .t_we(mv_t_we), .t_wa(mv_t_wa), .t_wd(mv_t_wd), .vc_we(mv_vc_we), .vc_wa(mv_vc_wa), .vc_wd(mv_vc_wd),
               .best_idx(best_idx)
 `ifdef OT_DEBUG
@@ -672,7 +703,7 @@ module ot_core (input clk, input rst, input start, input [@TW-1@:0] token_in, in
               .res_we(res_we), .res_wa(res_wa), .res_wd(res_wd), .res_ra(res_ra), .res_rd(res_rd),
               .t_we(vu_t_we), .t_wa(vu_t_wa), .t_wd(vu_t_wd), .t_ra(t_ra), .t_rb(t_rb), .t_rda(t_rda), .t_rdb(t_rdb),
               .xq_we(xq_we), .xq_wa(xq_wa), .xq_wd(xq_wd), .kc_we(kc_we), .kc_wa(kc_wa), .kc_wd(kc_wd),
-              .kc_ra(kc_ra), .kc_rd(kc_rd), .vc_ra(vc_ra), .vc_rd(vc_rd));
+              .kc_ra(kc_ra), .kc_rd(kc_rd), .vc_ra(vc_ra), .vc_rd(vc_rd), .xsh(xsh));
 endmodule
 """
 
@@ -690,7 +721,8 @@ def vu_widths(lay: Layout, nsh_acc_extra=0):
     acc_qk = 14 + clog2(hd) + 2                      # q.k (int8 x int8)
     acc_sum = 15 + clog2(ctx + 1) + 2                # softmax sum of 16-bit exp2 values
     acc_pv = 8 + 7 + clog2(ctx + 1) + 2              # sum p8 * v
-    accw = max(acc_norm, acc_qk, acc_sum, acc_pv, 26)
+    acc_gate = lay.t_bits + 18                        # |silu * h3| (dynamic SILU shift)
+    accw = max(acc_norm, acc_qk, acc_sum, acc_pv, acc_gate, 26)
     maw = max(26, lay.t_bits + 2, lay.res_bits + 1)
     mbw = max(20, lay.t_bits)
     pw = maw + mbw

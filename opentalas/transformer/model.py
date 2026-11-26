@@ -176,6 +176,64 @@ class FloatModel:
         logits = w["output"] @ (y0 * w["norm"])
         return logits
 
+    def forward_seq(self, ids, trace=None, logits=True):
+        """Teacher-forced forward of a whole sequence (positions 0..T-1, causal), same math as ``step`` but batched
+        over positions (BLAS matmuls).  ``trace`` receives the ``step`` intermediates with a leading [T] axis.
+        Returns logits [T, vocab] (or None if ``logits`` is False)."""
+        cfg, w = self.cfg, self.w
+        nh, nkv, hd = cfg.n_heads, cfg.n_kv_heads, cfg.head_dim
+        rep = nh // nkv
+        T = len(ids)
+        tr = trace if trace is not None else {}
+        cos, sin = self.cos[:T], self.sin[:T]                         # [T, hd/2]
+        mask = np.triu(np.full((T, T), -np.inf), 1)
+
+        def rope(x):                                                  # [T, heads, hd]
+            xe, xo = x[..., 0::2], x[..., 1::2]
+            c, s = cos[:, None, :], sin[:, None, :]
+            out = np.empty_like(x)
+            out[..., 0::2] = xe * c - xo * s
+            out[..., 1::2] = xe * s + xo * c
+            return out
+
+        def rms(x):
+            return x / np.sqrt(np.mean(x * x, axis=-1, keepdims=True) + cfg.norm_eps)
+
+        x = w["tok_emb"][np.asarray(ids)].copy()
+        for l, L in enumerate(w["layers"]):
+            y0 = rms(x)
+            tr[f"l{l}.attn_in"] = y0
+            h = y0 * L["attn_norm"]
+            q = (h @ L["wq"].T).reshape(T, nh, hd)
+            k = (h @ L["wk"].T).reshape(T, nkv, hd)
+            v = (h @ L["wv"].T).reshape(T, nkv, hd)
+            tr[f"l{l}.q"], tr[f"l{l}.k"], tr[f"l{l}.v"] = q, k, v
+            q, k = rope(q), rope(k)
+            tr[f"l{l}.qr"], tr[f"l{l}.kr"] = q, k
+            o = np.empty((T, nh, hd))
+            for hh in range(nh):
+                kv = hh // rep
+                sc = q[:, hh] @ k[:, kv].T / np.sqrt(hd) + mask
+                p = np.exp(sc - sc.max(1, keepdims=True))
+                p /= p.sum(1, keepdims=True)
+                o[:, hh] = p @ v[:, kv]
+            o = o.reshape(T, -1)
+            tr[f"l{l}.attn_o"] = o
+            x = x + o @ L["wo"].T
+            tr[f"l{l}.res_attn"] = x
+            y0 = rms(x)
+            tr[f"l{l}.ffn_in"] = y0
+            h = y0 * L["ffn_norm"]
+            h1, h3 = h @ L["w1"].T, h @ L["w3"].T
+            tr[f"l{l}.h1"], tr[f"l{l}.h3"] = h1, h3
+            g = silu(h1) * h3
+            tr[f"l{l}.gate"] = g
+            x = x + g @ L["w2"].T
+            tr[f"l{l}.res_ffn"] = x
+        y0 = rms(x)
+        tr["head_in"] = y0
+        return (y0 * w["norm"]) @ w["output"].T if logits else None
+
 
 # ------------------------------------------------------------------------- torch reference (validation)
 def torch_reference(cfg: Config, w: dict, tokens):
