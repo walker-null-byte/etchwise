@@ -748,7 +748,9 @@ def generate(prog: Program, out_dir, L=4, F=16, nmul=1):
         words, width = r["words"], r["width"]
         hexf = f"rom_{name}.hex"
         digits = (width + 3) // 4
-        (out / hexf).write_text("\n".join(format(w, f"0{digits}x") for w in words) + "\n")
+        with open(out / hexf, "w") as fh:                 # chunked: ROMs can have tens of millions of words
+            for i in range(0, len(words), 1 << 20):
+                fh.write("".join(format(int(w), f"0{digits}x") + "\n" for w in words[i:i + (1 << 20)]))
         write_bin(out / f"rom_{name}.bin", words, width)
         rom_v.append(gen_rom(name, width, len(words), hexf))
         meta_roms[name] = dict(width=width, depth=len(words), bits=width * len(words))

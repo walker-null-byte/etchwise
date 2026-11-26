@@ -232,7 +232,7 @@ class Program:
             assert ins["K"] % L == 0
             for w in range(L):
                 parts[w].append(C[:, w::L].ravel())
-        return [np.concatenate(p).astype(np.int64) if p else np.zeros(0, np.int64) for p in parts]
+        return [np.concatenate(p) if p else np.zeros(0, np.int8) for p in parts]
 
     def weight_streams(self, L, F=16, pad_words=3):
         code = self.qm.code
@@ -250,7 +250,7 @@ class Program:
         roms = {
             "ucode": dict(width=self.lay.UW, words=self.ucode_words()),
             "scale": dict(width=8, words=self.scale_bytes()),
-            "emb": dict(width=8, words=[int(v) & 0xFF for v in self.qm.emb_q.ravel()]),
+            "emb": dict(width=8, words=(self.qm.emb_q.ravel().astype(np.int64) & 0xFF)),
             "embm": dict(width=16, words=[int(v) for v in self.emb_m]),
             "sign": dict(width=1, words=[int(v) for v in self.sign_neg]),
             "cossin": dict(width=32, words=[((int(c) & 0xFFFF) << 16) | (int(s) & 0xFFFF)

@@ -25,13 +25,14 @@ def main(argv=None):
     ap.add_argument("--res-bits", type=int, default=16)
     ap.add_argument("--t-bits", type=int, default=20)
     ap.add_argument("--hw", default="", help="'dyn': all QUANT sites + SILU dynamic, wide h3")
+    ap.add_argument("--pbits", type=int, default=8)
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     kw = dict(alpha=0.55, ctx=256, cache=out / "calib.pkl", n_cal=a.n_cal, n_shift_cal=2, verbose=False,
               res_bits=a.res_bits, t_bits=a.t_bits, tok=a.tok)
     if a.hw == "dyn":
-        kw["hw"] = dict(dyn=("attn", "o", "ffn", "down", "head"), gdyn=True, wide_h3=True)
+        kw["hw"] = dict(dyn=("attn", "o", "ffn", "down", "head"), gdyn=True, wide_h3=True, pbits=a.pbits)
     c = compile_model(a.model, **kw)
     meta = rtl.generate(c.prog, out, L=a.lanes, nmul=a.nmul)
     meta["n_layers"], meta["vocab"] = c.cfg.n_layers, c.cfg.vocab_size
