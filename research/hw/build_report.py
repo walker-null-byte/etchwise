@@ -16,7 +16,10 @@ src = (H / "REPORT_src.md").read_text()
 src = src.replace("<!--LANES-->", body("Lane synthesis"))
 src = src.replace("<!--ROM-->", body("ROM cell model"))
 src = src.replace("<!--TAALAS-->", body("Taalas HC1"))
-src = src.replace("<!--SCEN-->", body("Area breakdown") + "\n\n#### Corner sensitivity (8B, 2.5 b ECSQ, 150 tok/s, LPDDR int8 8K, N6)\n\n"
-                  + body("Corner sensitivity"))
+src = src.replace("<!--SCEN-->", body("Matched-quality scenarios") + "\n\n#### ROM cell and corner sensitivity (3/6-mix-matched ECSQ 2.78 bpw)\n\n"
+                  + body("ROM cell and corner sensitivity"))
+src = src.replace("<!--VOLUME-->", body("Unit cost vs volume"))
+src = src.replace("<!--HC1CMP-->", body("Comparison with HC1"))
+assert "<!--" not in src
 (H / "REPORT.md").write_text(src)
 print("ok", len(src))
