@@ -111,8 +111,16 @@ RMSNorm folded into the next matvec), online block-Hadamard rotation, and a vect
   dedicated-multiplier version).
 \item stories15M: bit-exact over 32 decode steps (all 32,000 logits per step); 232k logic transistors; perplexity
   float 2.992, float+ECSQ 3.460, integer golden 3.640.
-\item \todo{SmolLM2-135M integer-arithmetic result after the outlier fix}
+\item SmolLM2-135M (a production Llama-architecture model): bit-exact over 4 decode steps (all 49,152 logits).
 \end{itemize}
+\paragraph{Integer arithmetic on real models.} With static per-site power-of-two activation shifts, SmolLM2-135M's integer
+golden model was 1.36$\times$ float+ECSQ perplexity. An attribution harness that switches each integer approximation on
+in isolation traced 82\% of the gap to int8 input rounding, mostly at the FFN down projection. The cause is one token:
+the BOS attention sink drives a residual channel to $|x|\approx 2\times10^4$ in layer 11, so static shifts sized for it
+leave ordinary tokens with 1--3 integer levels. Per-token dynamic power-of-two scales (a max-reduce pass and a shift
+register), a dynamic gate shift, a wider up-projection output and 12-bit softmax probabilities bring the ratio to
+1.014$\times$ (SmolLM2, 4,199 TinyStories tokens), 1.003$\times$ (stories15M) and 1.022$\times$ (stories260K), for about
+11k transistors and 1--4\% more cycles. SmolLM2 still needs a 24-bit residual stream. Single seed; about $\pm$1\% noise.
 
 \section{ROM cells in SKY130}\label{sec:cells}
 We drew 16 via-programmed cells (binary and one-hot $b$=2..4 with one or two select-line layers), all DRC-clean in Magic
