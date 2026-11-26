@@ -413,7 +413,7 @@ def hw_evals(model, rots: dict, modes: list, ppl_fn, calib_fn) -> dict:
     out = {}
     for mode in modes:
         am, _, kv = mode.partition("+")  # "+kv" (max rule), "+kvmse", "+kvnoq"
-        kvm = {"": False, "kv": True, "kvmse": "mse", "kvnoq": "noq"}[kv]
+        kvm = {"": False, "kv": True, "kvmse": "mse", "kvnoq": "noq", "kvch": "ch"}[kv]
         sim = hwsim.HWSim(model, rots, mode=am, kv=kvm)
         t0 = C.now()
         if any(x in am for x in ("static", "mse", "s16")) or kv:

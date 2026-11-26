@@ -1,1 +1,2 @@
 alpha matched to 3/6+Had+GPTQ: 0.528, to INT3 g64+Had+GPTQ: 0.603
+1.5B alpha matched to 3/6+Had+GPTQ: 0.527

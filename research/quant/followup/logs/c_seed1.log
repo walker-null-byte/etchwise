@@ -1,0 +1,153 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/338 [00:00<?, ?it/s]Loading weights: 100%|██████████| 338/338 [00:00<00:00, 12021.22it/s]
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 84611.32it/s]
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (696110 > 131072). Running this sequence through the model will result in indexing errors
+hessians layer 0
+hessians layer 1
+hessians layer 2
+hessians layer 3
+hessians layer 4
+hessians layer 5
+hessians layer 6
+hessians layer 7
+hessians layer 8
+hessians layer 9
+hessians layer 10
+hessians layer 11
+hessians layer 12
+hessians layer 13
+hessians layer 14
+hessians layer 15
+hessians layer 16
+hessians layer 17
+hessians layer 18
+hessians layer 19
+hessians layer 20
+hessians layer 21
+hessians layer 22
+hessians layer 23
+hessians layer 24
+hessians layer 25
+hessians layer 26
+hessians layer 27
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 52242.22it/s]
+== qwen2.5-1.5b ECSQ a=0.550 +Had +GPTQ s1
+  quant layer 0
+  quant layer 1
+  quant layer 2
+  quant layer 3
+  quant layer 4
+  quant layer 5
+  quant layer 6
+  quant layer 7
+  quant layer 8
+  quant layer 9
+  quant layer 10
+  quant layer 11
+  quant layer 12
+  quant layer 13
+  quant layer 14
+  quant layer 15
+  quant layer 16
+  quant layer 17
+  quant layer 18
+  quant layer 19
+  quant layer 20
+  quant layer 21
+  quant layer 22
+  quant layer 23
+  quant layer 24
+  quant layer 25
+  quant layer 26
+  quant layer 27
+   block_bpw=3.010 ent=2.941 total_bpw=3.767 ppl=10.053 (145s quant, 103s eval)
+== qwen2.5-1.5b ECSQ a=0.670 +Had +GPTQ s1
+  quant layer 0
+  quant layer 1
+  quant layer 2
+  quant layer 3
+  quant layer 4
+  quant layer 5
+  quant layer 6
+  quant layer 7
+  quant layer 8
+  quant layer 9
+  quant layer 10
+  quant layer 11
+  quant layer 12
+  quant layer 13
+  quant layer 14
+  quant layer 15
+  quant layer 16
+  quant layer 17
+  quant layer 18
+  quant layer 19
+  quant layer 20
+  quant layer 21
+  quant layer 22
+  quant layer 23
+  quant layer 24
+  quant layer 25
+  quant layer 26
+  quant layer 27
+   block_bpw=2.724 ent=2.668 total_bpw=3.524 ppl=10.516 (136s quant, 103s eval)
+== qwen2.5-1.5b INT3 g64 +Had +GPTQ s1
+  quant layer 0
+  quant layer 1
+  quant layer 2
+  quant layer 3
+  quant layer 4
+  quant layer 5
+  quant layer 6
+  quant layer 7
+  quant layer 8
+  quant layer 9
+  quant layer 10
+  quant layer 11
+  quant layer 12
+  quant layer 13
+  quant layer 14
+  quant layer 15
+  quant layer 16
+  quant layer 17
+  quant layer 18
+  quant layer 19
+  quant layer 20
+  quant layer 21
+  quant layer 22
+  quant layer 23
+  quant layer 24
+  quant layer 25
+  quant layer 26
+  quant layer 27
+   block_bpw=3.297 total_bpw=4.011 ppl=10.194 (142s quant, 103s eval)
+== qwen2.5-1.5b 3/6-bit mix g64 +Had +GPTQ s1
+  quant layer 0
+  quant layer 1
+  quant layer 2
+  quant layer 3
+  quant layer 4
+  quant layer 5
+  quant layer 6
+  quant layer 7
+  quant layer 8
+  quant layer 9
+  quant layer 10
+  quant layer 11
+  quant layer 12
+  quant layer 13
+  quant layer 14
+  quant layer 15
+  quant layer 16
+  quant layer 17
+  quant layer 18
+  quant layer 19
+  quant layer 20
+  quant layer 21
+  quant layer 22
+  quant layer 23
+  quant layer 24
+  quant layer 25
+  quant layer 26
+  quant layer 27
+   block_bpw=3.761 total_bpw=4.405 ppl=9.998 (194s quant, 103s eval)

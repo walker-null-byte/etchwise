@@ -17,7 +17,8 @@
   120 / (max * 1.1), the rule of ``opentalas/transformer/program.derive_scales`` (scales fold into multipliers there).
   Softmax, the residual stream and norms stay in floating point (not modeled).
   ``kv="mse"``: per-head scales c * max / 120 with c in [0.3, 1] chosen to minimize the calibration MSE (clipping
-  allowed); ``kv="noq"``: max rule for K and V only, Q stays bf16.
+  allowed); ``kv="noq"``: max rule for K and V only, Q stays bf16; ``kv="ch"``: K scale per channel, shared by the
+  two channels RoPE rotates together (i, i + d/2), so it commutes with RoPE and folds into Q; V per head, Q per layer.
 
 Calibration statistics are taken from the weight-quantized model with bf16 activations on 16 x 2048 calibration
 tokens (the calibration set of the current seed).
@@ -98,6 +99,8 @@ def _sdpa_kv8(module, query, key, value, attention_mask, **kw):
             qa = torch.full((q.shape[1],), sim.qmax[li], device=q.device)
             sim.qsse[li] = sim.qsse.get(li, 0) + _kv_sse(q, qa).sum(1)
         elif sim.calibrating:
+            kc = key.detach().abs().float().amax(dim=(0, 2))  # [h, d]
+            sim.kchmax[li] = torch.maximum(sim.kchmax.get(li, torch.zeros_like(kc)), kc)
             sim.kmax[li] = torch.maximum(sim.kmax.get(li, torch.zeros_like(key[0, :, 0, 0]).float()),
                                          key.detach().abs().float().amax(dim=(0, 2, 3)))
             sim.vmax[li] = torch.maximum(sim.vmax.get(li, torch.zeros_like(value[0, :, 0, 0]).float()),
@@ -105,6 +108,8 @@ def _sdpa_kv8(module, query, key, value, attention_mask, **kw):
             sim.qmax[li] = max(sim.qmax.get(li, 0.0), float(query.detach().abs().max()))
         else:
             ks, vs = sim.kscale[li][None, :, None, None], sim.vscale[li][None, :, None, None]
+            if sim.kv == "ch":
+                ks = sim.kchscale[li][None, :, None, :]
             key = fq(key.float(), ks).to(key.dtype)
             value = fq(value.float(), vs).to(value.dtype)
             if sim.kv != "noq":
@@ -132,6 +137,7 @@ class HWSim:
         self.kmax, self.vmax, self.qmax = {}, {}, {}
         self.kscale, self.vscale, self.qscale = {}, {}, {}
         self.ksse, self.vsse, self.qsse, self.kv_pass = {}, {}, {}, 1
+        self.kchmax, self.kchscale = {}, {}
         self.handles = []
 
     # ------------------------------------------------------------ module enumeration
@@ -196,6 +202,11 @@ class HWSim:
                 self.kscale[li] = (self.kmax[li].clamp(min=1e-6) * KV_MARGIN / 120.0).to(self.dev)
                 self.vscale[li] = (self.vmax[li].clamp(min=1e-6) * KV_MARGIN / 120.0).to(self.dev)
                 self.qscale[li] = max(self.qmax[li], 1e-6) * KV_MARGIN / 120.0
+                if self.kv == "ch":
+                    m = self.kchmax[li]
+                    h = m.shape[1] // 2
+                    pair = torch.maximum(m[:, :h], m[:, h:])
+                    self.kchscale[li] = (torch.cat([pair, pair], 1).clamp(min=1e-6) * KV_MARGIN / 120.0).to(self.dev)
 
     # ------------------------------------------------------------ quantized evaluation
     def install(self):

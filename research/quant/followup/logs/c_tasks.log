@@ -1,0 +1,150 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/338 [00:00<?, ?it/s]Loading weights: 100%|██████████| 338/338 [00:00<00:00, 14684.84it/s]
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 34419.85it/s]
+== qwen2.5-1.5b BF16
+   arc_easy: acc=0.7533 acc_norm=0.6967 (n=300)
+   arc_challenge: acc=0.4100 acc_norm=0.4467 (n=300)
+   hellaswag: acc=0.5433 acc_norm=0.6367 (n=300)
+   piqa: acc=0.7333 acc_norm=0.7433 (n=300)
+   winogrande: acc=0.6133 (n=300)
+   block_bpw=16.000 total_bpw=16.000 ppl=9.270 (0s quant, 103s eval)
+== qwen2.5-1.5b NVFP4 RTN
+  quant layer 0
+  quant layer 1
+  quant layer 2
+  quant layer 3
+  quant layer 4
+  quant layer 5
+  quant layer 6
+  quant layer 7
+  quant layer 8
+  quant layer 9
+  quant layer 10
+  quant layer 11
+  quant layer 12
+  quant layer 13
+  quant layer 14
+  quant layer 15
+  quant layer 16
+  quant layer 17
+  quant layer 18
+  quant layer 19
+  quant layer 20
+  quant layer 21
+  quant layer 22
+  quant layer 23
+  quant layer 24
+  quant layer 25
+  quant layer 26
+  quant layer 27
+   arc_easy: acc=0.7333 acc_norm=0.6500 (n=300)
+   arc_challenge: acc=0.4033 acc_norm=0.4167 (n=300)
+   hellaswag: acc=0.5233 acc_norm=0.6233 (n=300)
+   piqa: acc=0.7233 acc_norm=0.7400 (n=300)
+   winogrande: acc=0.6233 (n=300)
+   block_bpw=4.500 total_bpw=5.032 ppl=9.903 (84s quant, 100s eval)
+== qwen2.5-1.5b NVFP4 +Had16 +GPTQ mse
+  quant layer 0
+  quant layer 1
+  quant layer 2
+  quant layer 3
+  quant layer 4
+  quant layer 5
+  quant layer 6
+  quant layer 7
+  quant layer 8
+  quant layer 9
+  quant layer 10
+  quant layer 11
+  quant layer 12
+  quant layer 13
+  quant layer 14
+  quant layer 15
+  quant layer 16
+  quant layer 17
+  quant layer 18
+  quant layer 19
+  quant layer 20
+  quant layer 21
+  quant layer 22
+  quant layer 23
+  quant layer 24
+  quant layer 25
+  quant layer 26
+  quant layer 27
+   arc_easy: acc=0.7367 acc_norm=0.6900 (n=300)
+   arc_challenge: acc=0.4133 acc_norm=0.4633 (n=300)
+   hellaswag: acc=0.5267 acc_norm=0.6467 (n=300)
+   piqa: acc=0.7233 acc_norm=0.7400 (n=300)
+   winogrande: acc=0.6300 (n=300)
+   block_bpw=4.500 total_bpw=5.032 ppl=9.462 (151s quant, 103s eval)
+== qwen2.5-1.5b 3/6-bit mix g64 +Had +GPTQ
+  quant layer 0
+  quant layer 1
+  quant layer 2
+  quant layer 3
+  quant layer 4
+  quant layer 5
+  quant layer 6
+  quant layer 7
+  quant layer 8
+  quant layer 9
+  quant layer 10
+  quant layer 11
+  quant layer 12
+  quant layer 13
+  quant layer 14
+  quant layer 15
+  quant layer 16
+  quant layer 17
+  quant layer 18
+  quant layer 19
+  quant layer 20
+  quant layer 21
+  quant layer 22
+  quant layer 23
+  quant layer 24
+  quant layer 25
+  quant layer 26
+  quant layer 27
+   arc_easy: acc=0.7567 acc_norm=0.6933 (n=300)
+   arc_challenge: acc=0.3800 acc_norm=0.4500 (n=300)
+   hellaswag: acc=0.5167 acc_norm=0.6367 (n=300)
+   piqa: acc=0.7267 acc_norm=0.7200 (n=300)
+   winogrande: acc=0.6033 (n=300)
+   block_bpw=3.766 total_bpw=4.409 ppl=10.033 (194s quant, 103s eval)
+== qwen2.5-1.5b ECSQ a=0.527 +Had +GPTQ
+  quant layer 0
+  quant layer 1
+  quant layer 2
+  quant layer 3
+  quant layer 4
+  quant layer 5
+  quant layer 6
+  quant layer 7
+  quant layer 8
+  quant layer 9
+  quant layer 10
+  quant layer 11
+  quant layer 12
+  quant layer 13
+  quant layer 14
+  quant layer 15
+  quant layer 16
+  quant layer 17
+  quant layer 18
+  quant layer 19
+  quant layer 20
+  quant layer 21
+  quant layer 22
+  quant layer 23
+  quant layer 24
+  quant layer 25
+  quant layer 26
+  quant layer 27
+   arc_easy: acc=0.7533 acc_norm=0.7267 (n=300)
+   arc_challenge: acc=0.3900 acc_norm=0.4600 (n=300)
+   hellaswag: acc=0.5233 acc_norm=0.6200 (n=300)
+   piqa: acc=0.7300 acc_norm=0.7200 (n=300)
+   winogrande: acc=0.6300 (n=300)
+   block_bpw=3.069 ent=3.001 total_bpw=3.817 ppl=9.984 (153s quant, 103s eval)

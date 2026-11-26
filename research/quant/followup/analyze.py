@@ -146,16 +146,17 @@ def seed_table(model, ppl="ppl"):
 
 
 # ------------------------------------------------------------------ hardware arithmetic (M2)
-def hw_rows(name="followup/res_hw.json"):
-    out = []
-    for r in load(name):
-        if "hw" not in r:
-            continue
-        d = {"model": r["model"], "label": r["label"], "bpw": r["block_bpw"], "w_only": r["ppl"]}
-        for k, v in r["hw"].items():
-            d[k] = v["ppl"]
-        out.append(d)
-    return out
+def hw_rows(names=("followup/res_hw.json", "followup/res_hw_kv.json", "followup/res_hw_kv2.json")):
+    out = {}
+    for name in names:
+        for r in load(name):
+            if "hw" not in r:
+                continue
+            d = out.setdefault((r["model"], r["label"]), {"model": r["model"], "label": r["label"],
+                                                          "bpw": r["block_bpw"], "w_only": r["ppl"]})
+            for k, v in r["hw"].items():
+                d[k] = v["ppl"]
+    return list(out.values())
 
 
 # ------------------------------------------------------------------ LM head (C2)
@@ -225,12 +226,14 @@ def main():
     hw = hw_rows()
     summary["hw"] = hw
     if hw:
-        modes = [k for k in hw[0] if k not in ("model", "label", "bpw", "w_only")]
+        modes = []
+        for d in hw:
+            modes += [k for k in d if k not in ("model", "label", "bpw", "w_only") and k not in modes]
         print("| model | weights | bpw | W only | " + " | ".join(modes) + " |\n|---|---|---:|---:|"
               + "---:|" * len(modes))
         for d in hw:
             print(f"| {NAMES[d['model']]} | {d['label']} | {d['bpw']:.2f} | {d['w_only']:.3f} | "
-                  + " | ".join(f"{d.get(m, float('nan')):.3f}" for m in modes) + " |")
+                  + " | ".join(f"{d[m]:.3f}" if m in d else "" for m in modes) + " |")
 
     print("\n## (4) LM head / embedding ECSQ\n")
     em = emb_rows()
