@@ -24,7 +24,7 @@ def golden_generate(core: GoldenCore, prompt, n_new):
     return quality.greedy(lambda t, p: core.step(t, p)["logits"] / 4096.0, prompt, n_new, ctx=core.ctx)
 
 
-def evaluate_quality(c: Compiled, log=print, n_held=40, gen_len=200):
+def evaluate_quality(c: Compiled, log=print, n_held=40, gen_len=200, n_prompts=len(PROMPTS)):
     cfg = c.cfg
     sp = c.data["sp"]
     held = c.data["held"][:n_held]
@@ -42,7 +42,7 @@ def evaluate_quality(c: Compiled, log=print, n_held=40, gen_len=200):
         f"{q['ppl_float_ecsq']:.3f}  integer golden {q['ppl_golden']:.3f}  (golden/ECSQ = {q['golden_vs_ecsq_ppl_ratio']:.3f})")
     # float-generated text (greedy, 200 tokens) from several prompts; teacher-forced top-1 agreement
     seqs, texts = [], []
-    for pr in PROMPTS:
+    for pr in PROMPTS[:n_prompts]:
         prompt = [sp.bos_id()] + sp.encode(pr)
         c0 = fm.new_cache()
         gen = quality.greedy(lambda t, p: fm.step(t, p, c0), prompt, gen_len, ctx=c.prog.params["ctx"])
@@ -56,7 +56,7 @@ def evaluate_quality(c: Compiled, log=print, n_held=40, gen_len=200):
     log(f"  top-1 agreement on {len(seqs)} float-generated 200-token continuations ({n1} tokens): "
         f"ECSQ-float vs float {q['top1_ecsq_vs_float']:.3f}, golden vs float {q['top1_golden_vs_float']:.3f}, "
         f"golden vs ECSQ-float {q['top1_golden_vs_ecsq']:.3f}")
-    gg = golden_generate(core, [sp.bos_id()] + sp.encode(PROMPTS[0]), 80)
+    gg = golden_generate(core, [sp.bos_id()] + sp.encode(PROMPTS[0]), min(80, gen_len))
     q["sample_golden"] = decode_tokens(sp, [sp.bos_id()] + sp.encode(PROMPTS[0]) + gg)
     q["sample_float"] = texts[0][:400]
     q["eval_seconds"] = time.time() - t0
@@ -92,7 +92,7 @@ def run_rtl_sim(c: Compiled, build_dir, meta, n_steps=64, log=print, opt="-O1", 
 
 
 def run_flow(model, out, lanes=4, alpha=0.55, ctx=256, steps=64, do_sim=True, do_synth=True, n_held=40, log=print,
-             rot=64, nmul=1, tok=None, data=None, do_quality=True, n_cal=150, n_shift_cal=12, trace_ops=60, opt="-O1", reuse=False):
+             rot=64, nmul=1, tok=None, data=None, do_quality=True, n_cal=150, n_shift_cal=12, trace_ops=60, opt="-O1", reuse=False, res_bits=16, t_bits=20):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     summary = dict(model=str(model), lanes=lanes, alpha=alpha, ctx=ctx, rot=rot, nmul=nmul)
@@ -106,7 +106,7 @@ def run_flow(model, out, lanes=4, alpha=0.55, ctx=256, steps=64, do_sim=True, do
         log(f"  reused {pk}")
     else:
         c = compile_model(model, alpha=alpha, ctx=ctx, cache=out / "calib.pkl", verbose=False, rot=rot, tok=tok,
-                          data=data, n_cal=n_cal, n_shift_cal=n_shift_cal, n_held=n_held)
+                          data=data, res_bits=res_bits, t_bits=t_bits, n_cal=n_cal, n_shift_cal=n_shift_cal, n_held=n_held)
         pk.write_bytes(pickle.dumps(c.prog))
     bb = bit_budget(c.qm)["_total"]
     code = c.qm.code
@@ -122,8 +122,14 @@ def run_flow(model, out, lanes=4, alpha=0.55, ctx=256, steps=64, do_sim=True, do
     log(f"  compile took {summary['compile_seconds']:.0f}s")
     if do_quality and c.w is not None:
         log("[2/5] quality")
-        summary["quality"] = evaluate_quality(c, log=log, n_held=n_held)
+        hf = Path(model).is_dir()
+        summary["quality"] = evaluate_quality(c, log=log, n_held=n_held, gen_len=40 if hf else 200,
+                                              n_prompts=2 if hf else len(PROMPTS))
         log(f"  quality took {summary['quality']['eval_seconds']:.0f}s")
+    if Path(model).is_dir():
+        log("HuggingFace checkpoint: golden-model quality only (no RTL generation / simulation / synthesis)")
+        (out / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
+        return c, summary
     log("[3/5] RTL generation")
     t0 = time.time()
     meta = rtl.generate(c.prog, out, L=lanes, nmul=nmul)

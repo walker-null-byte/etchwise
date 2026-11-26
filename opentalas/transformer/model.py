@@ -56,6 +56,45 @@ def load_checkpoint(path):
     return cfg, w
 
 
+def load_hf_llama(path):
+    """HuggingFace Llama-architecture checkpoint directory (config.json + model.safetensors) -> (Config, weights).
+
+    Mapping: gate_proj = w1, up_proj = w3, down_proj = w2; tied embeddings reuse the embedding as LM head.
+    HF applies RoPE as rotate-half (pairs (i, i + head_dim/2)); the core uses interleaved pairs (2i, 2i+1), so the rows
+    of wq / wk are permuted within every head (q.k is invariant under the same permutation of q and k)."""
+    import json
+    from safetensors import safe_open
+    d = Path(path)
+    hf = json.loads((d / "config.json").read_text())
+    nh, nkv = hf["num_attention_heads"], hf["num_key_value_heads"]
+    hd = hf.get("head_dim") or hf["hidden_size"] // nh
+    cfg = Config(dim=hf["hidden_size"], n_layers=hf["num_hidden_layers"], n_heads=nh, n_kv_heads=nkv,
+                 vocab_size=hf["vocab_size"], hidden_dim=hf["intermediate_size"],
+                 max_seq_len=hf.get("max_position_embeddings", 2048), norm_eps=hf.get("rms_norm_eps", 1e-5),
+                 rope_theta=float(hf.get("rope_theta", 10000.0)), head_dim_override=hd if hd * nh != hf["hidden_size"] else 0)
+    perm = np.empty(hd, dtype=np.int64)
+    perm[0::2], perm[1::2] = np.arange(hd // 2), np.arange(hd // 2) + hd // 2
+
+    def unrot(wm, heads):
+        return wm.reshape(heads, hd, -1)[:, perm, :].reshape(heads * hd, -1)
+
+    layers = []
+    with safe_open(str(d / "model.safetensors"), framework="pt") as f:
+        g = lambda k: f.get_tensor(k).double().numpy()
+        for l in range(cfg.n_layers):
+            p = f"model.layers.{l}."
+            layers.append(dict(
+                wq=unrot(g(p + "self_attn.q_proj.weight"), nh), wk=unrot(g(p + "self_attn.k_proj.weight"), nkv),
+                wv=g(p + "self_attn.v_proj.weight"), wo=g(p + "self_attn.o_proj.weight"),
+                w1=g(p + "mlp.gate_proj.weight"), w3=g(p + "mlp.up_proj.weight"), w2=g(p + "mlp.down_proj.weight"),
+                attn_norm=g(p + "input_layernorm.weight"), ffn_norm=g(p + "post_attention_layernorm.weight")))
+        emb = g("model.embed_tokens.weight")
+        keys = set(f.keys())
+        out = g("lm_head.weight") if "lm_head.weight" in keys else emb
+        w = dict(tok_emb=emb, output=out, norm=g("model.norm.weight"), layers=layers)
+    return cfg, w
+
+
 def rope_tables(cfg: Config, n_pos: int | None = None):
     """cos/sin [pos, head_dim/2] (llama2.c: interleaved pairs (2i, 2i+1), freq = theta^(-2i/head_dim))."""
     n_pos = n_pos or cfg.max_seq_len
@@ -179,7 +218,29 @@ def torch_reference(cfg: Config, w: dict, tokens):
 
 
 # ------------------------------------------------------------------------- tokenizer / data
+class HFTokenizer:
+    """Minimal sentencepiece-like adapter around a HuggingFace ``tokenizer.json`` (bos = eos = id of the config)."""
+
+    def __init__(self, path, bos=0):
+        from tokenizers import Tokenizer
+        self.tk, self.bos = Tokenizer.from_file(str(path)), bos
+
+    def bos_id(self):
+        return self.bos
+
+    def eos_id(self):
+        return self.bos
+
+    def encode(self, text):
+        return self.tk.encode(text).ids
+
+    def decode(self, ids):
+        return self.tk.decode(list(ids))
+
+
 def load_tokenizer(path):
+    if str(path).endswith(".json"):
+        return HFTokenizer(path)
     import sentencepiece as spm
     return spm.SentencePieceProcessor(model_file=str(path))
 

@@ -11,7 +11,7 @@ import numpy as np
 
 from . import quantize as Q
 from .golden import GoldenCore
-from .model import FloatModel, load_checkpoint, load_tokenizer, read_stories, tokenize_story
+from .model import FloatModel, load_checkpoint, load_hf_llama, load_tokenizer, read_stories, tokenize_story
 from .program import Layout, Scales, build_program, derive_scales, site_list, Program
 
 
@@ -28,7 +28,10 @@ class Compiled:
 
 
 def default_paths(model_path):
-    d = Path(model_path).parent
+    p = Path(model_path)
+    if p.is_dir():                                   # HuggingFace directory
+        return p / "tokenizer.json", p.parent / "TinyStoriesV2-GPT4-valid.txt"
+    d = p.parent
     return d / "tok512.model", d / "TinyStoriesV2-GPT4-valid.txt"
 
 
@@ -94,7 +97,7 @@ def compile_from(cfg, w, cal_seqs, ctx=256, alpha=0.55, cache=None, n_shift_cal=
 
 def compile_model(model_path, alpha=0.55, ctx=256, cache=None, n_cal=150, n_shift_cal=12, verbose=True,
                   gptq=True, seed=0, margin=1.1, rot=64, res_bits=16, t_bits=20, tok=None, data=None, n_held=40):
-    cfg, w = load_checkpoint(model_path)
+    cfg, w = (load_hf_llama if Path(model_path).is_dir() else load_checkpoint)(model_path)
     d = load_data(model_path, n_cal=n_cal, n_held=n_held, tok=tok, data=data)
     return compile_from(cfg, w, d["cal"], ctx=ctx, alpha=alpha, cache=cache, n_shift_cal=n_shift_cal, verbose=verbose,
                         gptq=gptq, seed=seed, margin=margin, rot=rot, res_bits=res_bits, t_bits=t_bits, data=d)
