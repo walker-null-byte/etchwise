@@ -4,10 +4,10 @@ Per matmul input site (one random rotation shared by tensors that read the same 
   attn   : wq, wk, wv    (input = RMSNorm output, gain folded into the columns)
   o      : wo            (input = concatenated attention heads)
   ffn    : w1, w3        (input = RMSNorm output, gain folded)
-  down   : w2            (input = SwiGLU gate, zero-padded 172 -> 192 so that every rotation is 3 x 64 or 1 x 64)
+  down   : w2            (input = SwiGLU gate, zero-padded to a multiple of the rotation block, e.g. 172 -> 192)
   head   : LM head       (input = final RMSNorm output, gain folded)
 Pipeline per tensor:  W' = W diag(gain)  ->  pad columns to a multiple of 64  ->  W' R  (randomized block Hadamard,
-block 64)  ->  per-row step Delta_r = alpha*std (E4M3 relative to an fp32 tensor scale)  ->  GPTQ on the uniform grid
+block ``rot``, default 64)  ->  per-row step Delta_r = alpha*std (E4M3 relative to an fp32 tensor scale)  ->  GPTQ on the uniform grid
 with the rotated Hessian  ->  integer codes q (|q| <= qmax), entropy-coded with ONE canonical Huffman code shared by all
 tensors (so the hardware has a single decoder table).  The embedding table is stored 8-bit per row (single-row lookup).
 """
@@ -21,8 +21,7 @@ from .. import ecsq
 from ..formats import e4m3_encode, e4m3_decode
 from .model import Config, FloatModel, rms_norm, silu
 
-ROT_BLOCK = 64
-HID_PAD = 192
+ROT_BLOCK = 64          # default rotation block (power of two); configurable per model via ``rot``
 
 
 def pad_to(n, m=ROT_BLOCK):
@@ -55,13 +54,14 @@ class QModel:
     alpha: float
     qmax: int
     code: object = None              # arch.lanes.HuffCode (shared)
-    o_scale: object = None           # [layers][64] integer units per real unit of attention output (folded into wo)
+    o_scale: object = None           # [layers][q_dim] integer units per real unit of attention output (folded into wo)
     info: dict = field(default_factory=dict)
+    rot: int = ROT_BLOCK             # rotation block size (all inputs are zero padded to a multiple of it)
 
     # ---------------------------------------------------------------- float views
     def rotation(self, site):
         n = len(self.rot_signs[site])
-        R = ecsq.RandomizedHadamard(n, seed=0, max_block=ROT_BLOCK)
+        R = ecsq.RandomizedHadamard(n, seed=0, max_block=self.rot)
         R.signs = self.rot_signs[site]
         return R
 
@@ -78,30 +78,37 @@ class QModel:
         for l in range(cfg.n_layers):
             d = {}
             for n in ("wq", "wk", "wv", "wo", "w1", "w3"):
-                d[n] = self.dequant_weight(f"l{l}.{n}")
+                d[n] = self.dequant_weight(f"l{l}.{n}")[:, :(cfg.n_heads * cfg.head_dim if n == "wo" else cfg.dim)]
             if self.o_scale is not None:
                 d["wo"] = d["wo"] * np.asarray(self.o_scale[l])[None, :]
             d["w2"] = self.dequant_weight(f"l{l}.w2")[:, :cfg.hidden_dim]
             d["attn_norm"], d["ffn_norm"] = one, one
             layers.append(d)
-        return dict(tok_emb=self.emb_q * self.emb_step[:, None], output=self.dequant_weight("head"), norm=one,
+        return dict(tok_emb=self.emb_q * self.emb_step[:, None], output=self.dequant_weight("head")[:, :cfg.dim], norm=one,
                     layers=layers)
 
 
 # --------------------------------------------------------------------------------------- calibration
-def collect_hessians(model: FloatModel, seqs):
+def collect_hessians(model: FloatModel, seqs, rot=ROT_BLOCK, chunk=1024):
     """Sum of x x^T of every linear input (hardware-domain vectors: gain-free normalised activations, attention
-    output, SwiGLU gate padded to 192) over calibration sequences, plus float-intermediate maxima.
-    Returns (H dict site -> [K,K], stats dict)."""
+    output, SwiGLU gate; each zero padded to a multiple of ``rot``) over calibration sequences, plus float-intermediate
+    maxima. Vectors are buffered and accumulated with BLAS in chunks.  Returns (H dict site -> [K,K], stats dict)."""
     cfg = model.cfg
     nl, nh, nkv, hd = cfg.n_layers, cfg.n_heads, cfg.n_kv_heads, cfg.head_dim
-    H, n_tok = {}, 0
+    Kd, Kq, Kh = pad_to(cfg.dim, rot), pad_to(nh * hd, rot), pad_to(cfg.hidden_dim, rot)
+    H, buf, n_tok = {}, {}, 0
     st = dict(qr=np.zeros(nl), kr=np.zeros((nl, nkv)), v=np.zeros((nl, nkv)), o=np.zeros((nl, nh)),
               h1=np.zeros(nl), h3=np.zeros(nl), gate=np.zeros(nl), res=0.0, logits=0.0)
 
+    def flush(site):
+        X = np.array(buf.pop(site))
+        H[site] = H.get(site, 0) + X.T @ X
+
     def add(site, v, K):
-        v = np.pad(v, (0, K - len(v)))
-        H[site] = H.get(site, 0) + np.outer(v, v)
+        b = buf.setdefault(site, [])
+        b.append(np.pad(v, (0, K - len(v))))
+        if len(b) >= chunk:
+            flush(site)
 
     for ids in seqs:
         cache = model.new_cache()
@@ -111,10 +118,10 @@ def collect_hessians(model: FloatModel, seqs):
             st["logits"] = max(st["logits"], float(np.abs(lg).max()))
             st["res"] = max(st["res"], float(np.abs(model.w["tok_emb"][t]).max()))
             for l in range(nl):
-                add(f"l{l}.attn", tr[f"l{l}.attn_in"], 64)
-                add(f"l{l}.o", tr[f"l{l}.attn_o"], 64)
-                add(f"l{l}.ffn", tr[f"l{l}.ffn_in"], 64)
-                add(f"l{l}.down", tr[f"l{l}.gate"], HID_PAD)
+                add(f"l{l}.attn", tr[f"l{l}.attn_in"], Kd)
+                add(f"l{l}.o", tr[f"l{l}.attn_o"], Kq)
+                add(f"l{l}.ffn", tr[f"l{l}.ffn_in"], Kd)
+                add(f"l{l}.down", tr[f"l{l}.gate"], Kh)
                 st["qr"][l] = max(st["qr"][l], np.abs(tr[f"l{l}.qr"]).max())
                 st["kr"][l] = np.maximum(st["kr"][l], np.abs(tr[f"l{l}.kr"]).max(1))
                 st["v"][l] = np.maximum(st["v"][l], np.abs(tr[f"l{l}.v"]).max(1))
@@ -123,8 +130,11 @@ def collect_hessians(model: FloatModel, seqs):
                     st[k][l] = max(st[k][l], np.abs(tr[f"l{l}.{k}"]).max())
                 for k in ("res_attn", "res_ffn"):
                     st["res"] = max(st["res"], float(np.abs(tr[f"l{l}.{k}"]).max()))
-            add("head", tr["head_in"], 64)
+            add("head", tr["head_in"], Kd)
             n_tok += 1
+    for site in list(buf):
+        if buf[site]:
+            flush(site)
     st["n_tok"] = n_tok
     return {k: v / n_tok for k, v in H.items()}, st
 
@@ -138,29 +148,30 @@ def _rows_gptq(W, Hrot, steps, qmax):
 
 
 def quantize_model(cfg: Config, w: dict, H: dict, alpha=0.55, qmax=31, seed=0, gptq=True, lmax=12,
-                   o_scale=None) -> QModel:
+                   o_scale=None, rot=ROT_BLOCK) -> QModel:
     """ECSQ-quantize every block linear and the LM head. ``H``: Hessians from ``collect_hessians`` (or None -> RTN).
-    ``o_scale[l]`` (64-vector): integer units per real unit of the attention-output vector fed to wo (the per-head
+    ``o_scale[l]`` (q_dim-vector): integer units per real unit of the attention-output vector fed to wo (the per-head
     V scale); the inverse is folded into wo's columns like the norm gains."""
     tensors, rot_signs = {}, {}
 
     def site_rot(site, K):
         if site not in rot_signs:
             sd = (hash_seed(site) + seed) & 0x7FFFFFFF
-            rot_signs[site] = ecsq.RandomizedHadamard(K, seed=sd, max_block=ROT_BLOCK).signs
-        R = ecsq.RandomizedHadamard(K, seed=0, max_block=ROT_BLOCK)
+            rot_signs[site] = ecsq.RandomizedHadamard(K, seed=sd, max_block=rot).signs
+        R = ecsq.RandomizedHadamard(K, seed=0, max_block=rot)
         R.signs = rot_signs[site]
         return R
 
     def do(name, W, gain, site, Hs=None):
         Wf = W * gain[None, :]
-        K = pad_to(W.shape[1])
+        K = pad_to(W.shape[1], rot)
         Wp = np.pad(Wf, ((0, 0), (0, K - W.shape[1])))
         R = site_rot(site, K)
         Wr = R.apply(Wp)
         steps, g = ecsq.row_steps(Wr, alpha)
         if gptq and H is not None:
-            Hh = H[site] if Hs is None else H[site] * np.outer(Hs, Hs)
+            Hs_ = None if Hs is None else np.pad(np.asarray(Hs, dtype=np.float64), (0, K - len(Hs)), constant_values=1.0)
+            Hh = H[site] if Hs is None else H[site] * np.outer(Hs_, Hs_)
             codes = _rows_gptq(Wr, R.rotate_hessian(Hh), steps, qmax)
         else:
             codes = ecsq.ecsq_rtn(Wr, steps, qmax)
@@ -180,7 +191,7 @@ def quantize_model(cfg: Config, w: dict, H: dict, alpha=0.55, qmax=31, seed=0, g
     est = np.abs(E).max(1) / 127.0
     est = np.where(est > 0, est, 1.0)
     emb_q = np.clip(np.rint(E / est[:, None]), -127, 127).astype(np.int64)
-    qm = QModel(cfg, tensors, rot_signs, emb_q, est, alpha, qmax, o_scale=o_scale)
+    qm = QModel(cfg, tensors, rot_signs, emb_q, est, alpha, qmax, o_scale=o_scale, rot=rot)
     qm.code = build_shared_code(qm, lmax)
     return qm
 

@@ -2,7 +2,9 @@
 
 The C++ harness runs a command script:
   S tok pos            normal decode step -> token, cycle count, logits (LG RAM), KV rows written at ``pos``
-  T tok pos nops       single-step mode: after each of the first ``nops`` ops dump RES, T, XQ via the debug port
+  T tok pos nops       single-step mode: after each of the first ``nops`` ops dump RES, T, XQ
+The ROMs are not compiled into the C++ model: the harness loads ``rom_*.bin`` (little-endian 32-bit chunks per word)
+into the CXXRTL memories at start-up (design built with -DOT_RT_ROM), and reads the RAM contents directly.
 """
 from __future__ import annotations
 
@@ -18,21 +20,34 @@ from .golden import GoldenCore
 
 HARNESS = r'''#include <cstdio>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <vector>
 #include "design.h"
 using namespace std;
+static int sx(uint32_t v, int w) { return (int)(v << (32 - w)) >> (32 - w); }
+template <typename M> static void loadrom(M& mem, const char* fn, int nch) {
+  ifstream f(fn, ios::binary | ios::ate);
+  if (!f) { fprintf(stderr, "missing %s\n", fn); exit(3); }
+  size_t bytes = f.tellg(); f.seekg(0);
+  vector<uint32_t> all(bytes / 4);
+  f.read((char*)all.data(), bytes);
+  size_t n = bytes / 4 / nch;
+  if (n > mem.depth) { fprintf(stderr, "rom %s too deep\n", fn); exit(3); }
+  for (size_t i = 0; i < n; i++) for (int k = 0; k < nch; k++) mem[i].data[k] = all[i * nch + k];
+}
 int main(int argc, char** argv) {
   if (argc < 3) return 2;
   ifstream fin(argv[1]); ofstream fo(argv[2]);
-  const int CTX = @CTX@, NL = @NL@, VOCAB = @VOCAB@;
-  cxxrtl_design::p_ot__core t;
+  const int CTX = @CTX@, NL = @NL@, VOCAB = @VOCAB@, DIM = @DIM@, KMAX = @KMAX@, TD = @TD@, KVD = @KVD@, RB = @RB@, TBW = @TBW@;
+  auto t_p = new cxxrtl_design::p_ot__core;
+  auto& t = *t_p;
+@LOADS@
   auto tick = [&]() { t.p_clk.set<bool>(false); t.step(); t.p_clk.set<bool>(true); t.step(); };
-  auto dbg = [&](int sel, int addr) -> int32_t {
-    t.p_dbg__sel.set<uint32_t>(sel); t.p_dbg__addr.set<uint32_t>(addr); t.step();
-    return (int32_t)t.p_dbg__data.get<uint32_t>();
-  };
+  auto& MRES = t.memory_p_u__res_2e_mem; auto& MT = t.memory_p_u__t_2e_mem; auto& MXQ = t.memory_p_u__xq_2e_mem;
+  auto& MKC = t.memory_p_u__kc_2e_mem; auto& MVC = t.memory_p_u__vc_2e_mem; auto& MLG = t.memory_p_u__lg_2e_mem;
   t.p_rst.set<bool>(true); t.p_start.set<bool>(false); t.p_dbg__step.set<bool>(false); t.p_dbg__go.set<bool>(false);
   tick(); tick(); t.p_rst.set<bool>(false); tick();
   string cmd; long total_cycles = 0;
@@ -49,9 +64,9 @@ int main(int argc, char** argv) {
       if (trace && t.p_dbg__wait.get<bool>()) {
         if (opi < nops) {
           fo << "OP " << opi << " " << (int)t.p_dbg__pc.get<uint32_t>() << "\n";
-          fo << "R"; for (int i = 0; i < 64; i++) { int v = dbg(0, i) & 0xffff; if (v & 0x8000) v -= 65536; fo << " " << v; } fo << "\n";
-          fo << "T"; for (int i = 0; i < 1024; i++) fo << " " << dbg(1, i); fo << "\n";
-          fo << "X"; for (int i = 0; i < 192; i++) { int v = dbg(2, i) & 0xff; if (v & 0x80) v -= 256; fo << " " << v; } fo << "\n";
+          fo << "R"; for (int i = 0; i < DIM; i++) fo << " " << sx(MRES[i].data[0], RB); fo << "\n";
+          fo << "T"; for (int i = 0; i < TD; i++) fo << " " << sx(MT[i].data[0], TBW); fo << "\n";
+          fo << "X"; for (int i = 0; i < KMAX; i++) fo << " " << sx(MXQ[i].data[0], 8); fo << "\n";
         }
         opi++;
         t.p_dbg__go.set<bool>(true); tick(); t.p_dbg__go.set<bool>(false); cyc++;
@@ -59,14 +74,14 @@ int main(int argc, char** argv) {
         continue;
       }
       tick(); cyc++;
-      if (cyc > 50000000) { fprintf(stderr, "timeout\n"); return 1; }
+      if (cyc > 2000000000L) { fprintf(stderr, "timeout\n"); return 1; }
     }
     total_cycles += cyc;
     t.p_dbg__step.set<bool>(false);
     fo << (trace ? "TSTEP " : "STEP ") << tok << " " << pos << " " << cyc << " " << t.p_token__out.get<uint32_t>() << "\n";
-    fo << "L"; for (int i = 0; i < VOCAB; i++) fo << " " << dbg(5, i); fo << "\n";
-    fo << "K"; for (int l = 0; l < NL; l++) for (int j = 0; j < 32; j++) { int v = dbg(3, (l * CTX + pos) * 32 + j) & 0xff; if (v & 0x80) v -= 256; fo << " " << v; } fo << "\n";
-    fo << "V"; for (int l = 0; l < NL; l++) for (int j = 0; j < 32; j++) { int v = dbg(4, (l * CTX + pos) * 32 + j) & 0xff; if (v & 0x80) v -= 256; fo << " " << v; } fo << "\n";
+    fo << "L"; for (int i = 0; i < VOCAB; i++) fo << " " << (int32_t)MLG[i].data[0]; fo << "\n";
+    fo << "K"; for (int l = 0; l < NL; l++) for (int j = 0; j < KVD; j++) fo << " " << sx(MKC[((size_t)l * CTX + pos) * KVD + j].data[0], 8); fo << "\n";
+    fo << "V"; for (int l = 0; l < NL; l++) for (int j = 0; j < KVD; j++) fo << " " << sx(MVC[((size_t)l * CTX + pos) * KVD + j].data[0], 8); fo << "\n";
     fo.flush();
     tick();
   }
@@ -76,20 +91,33 @@ int main(int argc, char** argv) {
 '''
 
 
+def mangle(path):
+    return "".join("__" if c == "_" else "_2e_" if c == "." else c for c in path)
+
+
 def build(build_dir, meta, opt="-O1", log=None):
     b = Path(build_dir)
     t0 = time.time()
-    run_yosys("read_verilog -DOT_DEBUG ot_rom.v ot_ram.v ot_core.v; hierarchy -top ot_core; proc; flatten; opt_clean; "
-              "write_cxxrtl -header design.cc", cwd=b)
-    cfg_vocab = 512
-    h = (HARNESS.replace("@CTX@", str(meta["ctx"])).replace("@NL@", str(meta.get("n_layers", 5)))
-         .replace("@VOCAB@", str(meta.get("vocab", cfg_vocab))))
+    run_yosys("read_verilog -DOT_DEBUG -DOT_RT_ROM ot_rom.v ot_ram.v ot_core.v; hierarchy -top ot_core; proc; flatten; "
+              "opt_clean; write_cxxrtl -header design.cc", cwd=b)
+    loads = []
+    for name, r in meta["roms"].items():
+        path = meta["rom_path"][name] + ".mem"
+        loads.append(f'  loadrom(t.memory_p_{mangle(path)}, "rom_{name}.bin", {(r["width"] + 31) // 32});')
+    h = HARNESS
+    for k, v in dict(CTX=meta["ctx"], NL=meta["n_layers"], VOCAB=meta["vocab"], DIM=meta["dim"], KMAX=meta["kmax"],
+                     TD=meta["t_depth"], KVD=meta["kv_dim"], RB=meta["res_bits"], TBW=meta["t_bits"],
+                     LOADS="\n".join(loads)).items():
+        h = h.replace(f"@{k}@", str(v))
     (b / "harness.cc").write_text(h)
+    if log:
+        log(f"yosys cxxrtl export {time.time() - t0:.0f}s")
     inc = cxxrtl_include()
+    t1 = time.time()
     subprocess.run(["g++", opt, "-std=c++17", "-w", f"-I{inc}", f"-I{inc}/backends/cxxrtl/runtime", "-I.",
                     "harness.cc", "design.cc", "-o", "sim.bin"], cwd=b, check=True)
     if log:
-        log(f"built sim.bin in {time.time() - t0:.0f}s")
+        log(f"built sim.bin in {time.time() - t0:.0f}s (g++ {time.time() - t1:.0f}s)")
     return b / "sim.bin"
 
 
@@ -135,6 +163,7 @@ def verify(core: GoldenCore, build_dir, tokens, pos0=0, trace_ops=0, trace_step=
     core.reset_cache()
     ctx = core.ctx
     L = core.prog.cfg.n_layers
+    kvd = core.lay.kv_dim
     res = dict(steps=len(steps), tok_match=0, logit_match=0, kv_match=0, cycles=[], trace_ok=None, trace_ops=0,
                mismatches=[])
     snap = set(range(trace_ops)) if trace_ops else None
@@ -143,8 +172,8 @@ def verify(core: GoldenCore, build_dir, tokens, pos0=0, trace_ops=0, trace_step=
         g = core.step(t, pos, snap=snap if (trace_ops and i == trace_step) else None)
         ok_tok = st["token"] == g["token"]
         ok_lg = np.array_equal(st["L"], g["logits"])
-        kc = np.concatenate([core.KC[(l * ctx + pos) * 32:(l * ctx + pos) * 32 + 32] for l in range(L)])
-        vc = np.concatenate([core.VC[(l * ctx + pos) * 32:(l * ctx + pos) * 32 + 32] for l in range(L)])
+        kc = np.concatenate([core.KC[(l * ctx + pos) * kvd:(l * ctx + pos + 1) * kvd] for l in range(L)])
+        vc = np.concatenate([core.VC[(l * ctx + pos) * kvd:(l * ctx + pos + 1) * kvd] for l in range(L)])
         ok_kv = np.array_equal(st["K"], kc) and np.array_equal(st["V"], vc)
         res["tok_match"] += ok_tok
         res["logit_match"] += ok_lg

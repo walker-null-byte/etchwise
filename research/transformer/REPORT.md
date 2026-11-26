@@ -174,8 +174,9 @@ Storage is counted separately.
 
 ## 8. Limitations
 
-- **Verified model:** only stories260K. dim 64, head_dim 8, rotation blocks of 64 and a power-of-two lane count are
-  hard-wired assumptions.
+- **Verified model:** sections 1-8 are the original stories260K-only core; the core is now parameterised and was also
+  verified on stories15M and on random GQA / head_dim != 8 / non power-of-two configs (section 9, which also lists the
+  remaining limitations).
 - **Timing:** no timing, place and route or power. Transistor counts come from a generic gate mapping.
 - **Memory model:** memories have asynchronous reads; in simulation, arrays are padded to a power of two.
 - **Simulation:** 2-state CXXRTL.
@@ -184,3 +185,161 @@ Storage is counted separately.
   fixed-point choices were not individually ablated.
 - **Quantization:** a shared Huffman table costs 0.009 b/w versus per-tensor tables.
 - **Memory sizing:** the KV depth (ctx 256 default, not 512) and the debug-only logits RAM are sim conveniences.
+
+## 9. Generalized core (any Llama-style config), shared-multiplier vector unit, stories15M
+
+Sections 1-8 describe the first, stories260K-only core.  This section describes what changed in `opentalas/transformer/`
+(commits "Generalize ot_core ..." and "Transformer flow: stories15M-ready options ...") and the results.  The
+section-2 fixed-point spec still holds; where a width or constant depended on the model it is now derived (below).
+
+### 9.1 What is parameterised
+
+One object, `program.Layout(cfg, ctx, rot, res_bits, t_bits)`, derives every size; golden, compiler and RTL generator
+all read it, so they cannot drift apart.  `rtl.py` templates use `@expr@` placeholders evaluated against the same table.
+
+| Parameter | Where it shows up | Derived widths / constants |
+|---|---|---|
+| dim, hidden_dim, n_layers | RES RAM depth, NORM / ADD / EMBED loop bounds, T map, FWHT block counts, KV depth | RES address `clog2(dim)`, counters `ci`, KV address `clog2(layers*ctx*kv_dim)`, T address |
+| n_heads, n_kv_heads (GQA), head_dim (explicit override allowed; q_dim = heads x head_dim may differ from dim) | ATTN dot-product / output loops, ROPE pairs, K/V row stride `kv_dim`, wo input width | `cj` width; cos/sin ROM address = `pos*(head_dim/2) + pair` (dense, not padded to a power of two) |
+| vocab | embedding ROM, LM-head rows, argmax | token / argmax index width `clog2(vocab)`, `rows` field of MV |
+| ctx | KV RAM, score buffer in T, position width | `clog2(ctx)`, softmax-sum accumulator width |
+| lanes L | lane count, XQ read width, weight ROM per lane | power of two, <= rotation block |
+| rot (FWHT block, default 64) | FWHT stages / block count; every matvec input is zero padded to a multiple of `rot` | `nvalid` field: the FWHT first pass zero-fills lanes >= nvalid (replaces zero padding by NORM / ATTN) |
+| res_bits, t_bits (defaults 16, 20) | RES and T RAM widths and saturation limits | post-unit limits; NORM accumulator `2(res_bits-1)+clog2(dim)+2` bits |
+| rope_theta | cos/sin ROM contents | - |
+| nmul (1 or 2) | number of shared multipliers in the vector unit | - |
+
+Everything that was a fixed field in the first version (9-bit tokens / positions / argmax, 8-bit counters, 10-bit T
+addresses, `{pos,5'b0}` KV stride, `ci[5:0]==63`, `8'd7` head loops, 3 x 64 rotation blocks, 192-word XQ) is now
+derived, as is the microcode word layout (`Layout.fields`, from the largest value each field must hold).  `golden.py`
+takes the same limits (`t_lim`, `res_lim`, `nsh`, `rot`, `nvalid`), so it stays in lockstep with the RTL.
+
+Numerical choices that had to change for general dims:
+
+- **RMSNorm mean when dim is not a power of two.**  `m = (sum x^2 >> nsh) + eps` with `nsh = round(log2 dim)` (6 for
+  dim 64, 8 for 288, 9 for 576).  The output is then scaled by `sqrt(2^nsh/dim)` (1.0 for dim 64; 0.943 for 288 and 576).
+  The compiler folds that constant into the next matvec requantisation constant (`Layout.norm_c`) and rescales eps by
+  `dim/2^nsh`.  No divider or extra multiplier is needed.
+- **LUT ranges:** none needed changing.  rsqrt works on a normalised mantissa in [1,4) and softmax on log2-domain
+  differences, both independent of dim and context; SiLU's range is fixed by the 64-LSB/unit scale of w1's output.
+  Accumulators grow instead: NORM sum of squares (38 b at dim 64, 41 b at 288), q.k (`14+clog2(head_dim)+2` b), softmax
+  sum, p.V, and the lane accumulator (`clog2(31*127*Kmax)+2` b, 28 b up to K = 4k).
+- **RoPE:** theta is a config value.  HuggingFace's rotate-half convention is converted at load time by permuting the
+  rows of wq / wk inside each head (q.k is invariant), so the core keeps one pair convention.
+
+### 9.2 Shared-multiplier vector unit
+
+The old vector unit (267,282 transistors, 82% of the logic) instantiated about 16 dedicated multipliers (EMBED, sum of
+squares, three rsqrt Newton products, the output product, four for RoPE, q.k, the score scale, two reciprocal products,
+the probability product, p.V, SiLU gate) and about ten 40-64-bit shifters / saturators / normalisers.  Now:
+
+- **`mp0` (and `mp1` when NMUL=2): one 26 x 20 signed multiplier.**  Operand muxes feed it from whichever op is active;
+  the MAC accumulator is `acc +/- mp0` (sum of squares, q.k, p.V, RoPE cross terms).
+- **One post unit:** round-to-nearest arithmetic right shifter plus saturation to {T, RES, int8, uint8} limits (the
+  limit is `2^k - 1`, checked with masks instead of comparators).  It serves EMBED, the NORM output, QUANT, FWHT
+  butterflies and sign flips (shift 0), RoPE, the score scale, probability normalisation, the p.V output, the SiLU gate
+  and ADD.
+- **The same shifter does the priority-encode and mantissa normalisation** for the rsqrt (NORM) and the reciprocal
+  (softmax), and the exp2 shift, selected by a 2-bit mode.
+- K/V row addresses in ATTN come from an incrementing register instead of a multiply; `tok*dim`, `pos*kv_dim` and
+  `pos*head_dim/2` are shift-add networks (non-adjacent form) computed once per token in the sequencer.
+- Cost in cycles: ROPE takes 4 cycles per pair with NMUL=1 (2 with NMUL=2); every other op has the old cycle count.
+
+stories260K, 4 lanes, same Yosys flow and cell table as section 6 (the "before" column was re-run from the original
+commit and reproduces section 6):
+
+| Block | before: gates | before: transistors | NMUL=1: gates | NMUL=1: transistors | NMUL=2: transistors |
+|---|---:|---:|---:|---:|---:|
+| sequencer | 93 | 1,606 | 92 | 1,572 | 1,572 |
+| matvec engine (4 lanes + requant) | 9,585 | 71,272 | 9,603 | 71,406 | 71,406 |
+| **vector unit** | **41,542** | **267,282** | **11,484** | **72,572** | **89,816** |
+| top minus sum of blocks | - | -14,238 | - | -3,644 | -3,958 |
+| **Total logic** | 48,889 | **325,922** | 20,405 | **141,906** | **158,836** |
+| cycles / token (64-step run) | | 118,110 | | 118,590 | 118,110 |
+
+With NMUL=1 the vector unit is 3.7x smaller (-73%) and the whole core 2.3x smaller (-56%) for +0.4% cycles; NMUL=2
+(second multiplier, 2 cycles per RoPE pair as before) is 3.0x smaller in the vector unit (-66%) and restores the original
+cycle count exactly.  The vector unit is now 51% of the logic (NMUL=1); the matvec engine (per-row requant: wide product and
+56-bit shifter) is the next target.  Flop count is unchanged (554).
+
+### 9.3 Tests and bit-exactness
+
+- stories260K: the new golden is bit-identical to the old golden (21-token logits compared exactly from the same
+  calibration cache; perplexity 4.918 reproduced), and the RTL vs golden over **64 consecutive decode steps matches on
+  token_out, all 512 logits and all KV rows (64/64)**, with a 60-op RES/T/XQ trace at step 9, for NMUL=1 and NMUL=2.
+- `tests/test_transformer_param.py`: random configs, golden vs CXXRTL (per-op RES/T/XQ trace, tokens, logits, KV rows):
+  (a) dim 48 = 3 x 16, head_dim 12, GQA 4/2, hidden 100, rot 16, L=4, NMUL=1; (b) dim 40, explicit head_dim 20 (q_dim 80),
+  rope theta 50000, vocab 300, rot 8, L=8, NMUL=2; (c) dim 48 padded to 64 with rot 32, head_dim 24, hidden 90, L=2, NMUL=2.
+  Plus Layout and FWHT unit tests.  `tests/test_transformer_hf.py`: the HF safetensors loader reproduces the
+  `transformers` implementation (max logit difference < 1e-4).
+- Simulator: ROMs are no longer compiled into the C++ model.  The harness loads `rom_*.bin` into the CXXRTL memories at
+  start-up (design built with `-DOT_RT_ROM`) and reads RAM contents directly, so a 15M-weight design builds in 50-63 s.
+
+### 9.4 stories15M (dim 288, 6 layers, 6 heads, head_dim 48, vocab 32000, hidden 768, Llama-2 tokenizer)
+
+Run on CPU: `opentalas transformer --model stories15M.pt --tok tokenizer.model --data TinyStoriesV2-GPT4-valid.txt --out ...
+--lanes 16`, default alpha 0.55, rot 64.  288 is not a multiple of 64, so attention / FFN / head inputs are padded to 320
+(+11% matvec cycles and weights; `--rot 32` would avoid it).
+
+| Item | Value |
+|---|---|
+| Weights quantised (block linears + head, including padding) | 16.73 M at 2.981 b/w (one shared 24-symbol Huffman code), 3.005 b/w with row steps |
+| Perplexity, 40 held-out TinyStories stories (7,336 tokens) | float **2.992**, float + ECSQ 3.460, **integer golden 3.640** (1.217x float, 1.052x float+ECSQ) |
+| Top-1, teacher-forced on 1,246 float-generated tokens | ECSQ-float vs float 0.836, golden vs float 0.820, golden vs ECSQ-float 0.896 |
+| RTL vs golden, L=16 | **32 consecutive decode steps (prompt 5 + greedy): token_out, all 32,000 logits and all KV rows match 32/32; 60-op trace at step 9 matches**.  A separate 8-step run also matches 8/8 |
+| Cycles / token | 1.259 M at position 0, growing about 3.6 k per position (about 1.37 M at position 31; 1.314 M average over the 32 steps); the 32,000-row head dominates |
+| Sim speed (CXXRTL -O1, L=16) | about 0.23 M cycles/s: 8 steps in 37.5 s, 32 steps in 185 s (5.8 s per token); build 50-63 s |
+| Synthesis | full Yosys on the real design (L=16), not a scaled estimate; table below |
+| Wall clock | compile 453 s (Hessians on 38k tokens, GPTQ, shift calibration), quality 823 s, RTL + ROM images 45-49 s, synthesis 355 s |
+
+Logic, L=16, ROM/RAM blackboxed (same cell table):
+
+| Block | gates | flops | transistors |
+|---|---:|---:|---:|
+| sequencer | 270 | 85 | 4,040 |
+| matvec engine (16 lanes + requant) | 18,619 | 1,058 | 154,294 (lanes alone 100,076) |
+| vector unit | 12,177 | 209 | 76,974 |
+| top minus sum of blocks | | | -3,418 |
+| **Total logic** | 30,432 | 1,351 | **231,890** |
+
+The vector unit grew only 6% (72,362 to 76,974 transistors; the 15M figures were synthesised before a sign-extension fix that moved the 260K vector unit from 72,362 to 72,572, +0.3%, without changing any function at these widths) from dim 64 / 5 layers to dim 288 / 6 layers: its size is set
+by datapath widths, not by model size.  Storage (bits): RAM 7.16 M (KV 7.08 M at ctx 256, 42.98 M transistors at 6T/bit),
+ROM 124.8 M (weights 49.9 M, embedding 73.7 M, scales 0.40 M, cos/sin 0.20 M).  At this size the KV cache and the
+embedding table, not the logic, dominate the die.
+
+### 9.5 SmolLM2-135M (stretch, golden model only)
+
+`opentalas transformer --model <HF dir> --data ... --res-bits 24 --t-bits 24 --n-cal 12 --held 6` loads a HuggingFace Llama
+`safetensors` checkpoint (`model.py: load_hf_llama`; gate/up/down = w1/w3/w2, tied embeddings reused as the head, rope_theta
+100000, rotate-half RoPE converted by permuting wq / wk rows) and runs the same compile + golden evaluation.  No RTL was
+generated or simulated for it (flow stops after quality).  The loader's float model matches `transformers` to 4.7e-5 on
+SmolLM2-135M logits (max abs, 12 tokens, logit scale 32) and to 1e-4 on a tiny random model (unit test).
+
+| Item | Value |
+|---|---|
+| Model | dim 576, 30 layers, 9 heads / 3 KV heads, head_dim 64, hidden 1536, vocab 49152; 134.5 M block + head weights |
+| Compile | rot 64 (576 = 9 x 64, no padding), alpha 0.55, 3.019 b/w (3.031 with row steps), 30-symbol shared code, 1117 microcode ops; 714 s with the calibration cache (about 1000 s for Hessians + GPTQ) |
+| Calibration / evaluation size | small: 12 calibration stories (2,351 tokens), 6 held-out stories (1,113 tokens) because the numpy float model needs about 0.3 s per token; read the perplexities as indicative |
+| Perplexity (1,113 tokens) | float 8.326, float + ECSQ 10.537, **integer golden 14.400** (1.37x float+ECSQ, 1.73x float) |
+| Top-1 on 92 float-generated tokens | ECSQ-float vs float 0.717, golden vs float 0.609, golden vs ECSQ-float 0.663 |
+
+The residual stream of SmolLM2 has massive activations (calibrated max |x| = 19,813 against typical values near 1).
+With the default 16-bit RES the compiler picks `res_frac = 0` and the integer golden model collapses (perplexity
+346,074 on the same data, float+ECSQ unaffected at 10.54).  Widening RES and T to 24 bits (`res_bits`/`t_bits`, which
+required making the wo / w2 output width follow `t_bits`) gives `res_frac = 8` and the 14.4 above.  The remaining 1.37x
+over float+ECSQ is much larger than for the stories models and was not investigated (candidate causes: int8 activation
+quantisation with those outliers, int8 KV, 8-bit probabilities, the small calibration set).  So a SmolLM2-class core needs
+24-bit RES/T RAMs at least; the area cost of that was not measured.
+
+### 9.6 Limitations of the generalised core
+
+- Supported: Llama-style blocks (RMSNorm, GQA with n_heads % n_kv_heads == 0, even head_dim, SwiGLU, no biases, RoPE with
+  one theta).  Not supported: attention / MLP biases, QK-norm, RoPE scaling (Llama-3.1 / YaRN), sliding windows, MoE.
+- Lanes: power of two, no larger than `rot`; `rot` a power of two >= 4.  res_bits / t_bits are parameters; RTL simulation
+  covers 16/20 (stories models, random configs) and 24/24 (random config `wide24`).
+- 15M-weight ROM images (embedding: 9.2 M words) are emitted from Python lists and take about 45 s; the per-row matvec
+  overhead (2 cycles per row) is about 10% of the head's time at L=16 and grows with L.
+- Attention is still one MAC per cycle (one K/V read port) and dominates cycles at long context; NMUL=2 only speeds RoPE.
+- The matvec requant (56-bit product shifter per row) is untouched and is now 50-67% of the logic.
+- stories15M quality at alpha = 0.55: perplexity is 1.05x float+ECSQ (260K: 1.03x), but top-1 agreement golden vs ECSQ-float is
+  0.896 (0.948 for 260K); no alpha sweep was run for 15M.  The 15M RTL test covered 32 steps, not 64.

@@ -4,31 +4,36 @@ The core executes a microcode program (list of ops, see ``program.py``).  This m
 semantics of every op (pure functions on numpy int64) and ``GoldenCore``, an interpreter that runs a program on the same
 memories the RTL has.  Every op below is mirrored 1:1 in ``rtl.py``.
 
-Fixed-point spec (see also research/transformer/REPORT.md)
+Fixed-point spec (see also research/transformer/REPORT.md).  ``Layout`` (program.py) derives every size from the model
+config; defaults below are for stories260K (dim 64, head_dim 8, rot 64).
 ==========================================================================================================
  name            width / format                              notes
  --------------  ------------------------------------------  ----------------------------------------------------
- RES             int16, real = RES / 2^RES_FRAC              residual stream; RES_FRAC calibrated (10 for stories260K)
- embedding       int8 per row + uint16 row multiplier M_r    RES = sat16((q*M_r + 2^(SH-1)) >> SH)
- NORM acc        sum x^2: int40; m = (ss>>6) + eps           eps = max(1, round(1e-5*2^(2 RES_FRAC)))
+ RES             int(res_bits=16), real = RES / 2^RES_FRAC   residual stream (dim words); RES_FRAC calibrated (<= 10)
+ embedding       int8 per row + uint16 row multiplier M_r    RES = sat(res_bits)((q*M_r + 2^(SH-1)) >> SH)
+ NORM acc        sum x^2 (>= 2(res_bits-1)+clog2(dim)+2 b)   m = (ss>>nsh) + eps, nsh = round(log2 dim); eps = max(1,
+                                                             round(1e-5*2^(2 RES_FRAC)*dim/2^nsh)); for non power-of-2
+                                                             dim the output is scaled by sqrt(2^nsh/dim) (folded into
+                                                             the next matvec constant by the compiler)
  rsqrt           LUT192 (Q16) + 1 Newton step                r1 = r0 (3 - m' r0^2)/2 in Q16, m' = mantissa in [1,4)
  NORM out        int, Q7 (unit RMS = 128), saturate to T     y = (x r1 + 2^(s-1)) >> s, s = 9 + e2/2; gains folded
- T (scratch)     int20 saturating (+-(2^19-1))               vector scratch RAM, 1024 words
- FWHT            unnormalised +-1 butterflies, saturating    random signs first (1 bit/channel ROM), 64-point blocks
+ T (scratch)     int(t_bits=20) saturating                   vector scratch RAM, Layout.t_depth words
+ FWHT            unnormalised +-1 butterflies, saturating    random signs first (1 bit/channel ROM), ``rot``-point blocks
+                                                             (rot = 64 default); lanes >= nvalid are zeroed first
  QUANT           XQ = sat127((T + 2^(sh-1)) >> sh)           sh calibrated per site; XQ = int8 matvec input
- matvec          q (int6, Huffman) x XQ int8 -> acc int28    L lanes, one row at a time
+ matvec          q (int6, Huffman) x XQ int8 -> acc          L lanes, one row at a time; acc width clog2(31*127*Kmax)+2
  requant         y = sat_ob((acc*m4*Mt + 2^(S-1)) >> S)      S = SH - she; (m4,she) from the E4M3 row step; Mt u16
  q / k           int20 (matvec, scale s16) -> ROPE -> int8   ROPE: Q14 cos/sin, out = sat127((a c - b s + rnd) >> (14+sh))
  v               int8 straight from the matvec into VC       static per-layer per-kv-head scale
- KV cache        int8 (KC, VC), static per layer/head scale  address ((l*ctx + pos)*32 + kvh*8 + j)
- scores          s = q.k int (<= 2^17);  z = sat20((s Ma + 2^(Sa-1)) >> Sa)   log2 units, Q8
+ KV cache        int8 (KC, VC), static per layer/head scale  address ((l*ctx + pos)*kv_dim + kvh*head_dim + j)
+ scores          s = q.k int (<= 2^(14+clog2(head_dim)));  z = sat20((s Ma + 2^(Sa-1)) >> Sa)   log2 units, Q8
  softmax         d = zmax - z;  p = EXP2[d & 255] >> min(d>>8, 31)          EXP2 Q15 (256 entries)
  reciprocal      S = sum p;  normalise to [1,2) Q16;  q0 = RECIP128[..];  q1 = q0 (2 - m q0)   (one Newton step)
  probabilities   p8 = min(255, (p*255*q1 + 2^(15+e)) >> (16+e))             uint8, sums to ~255
  p.V             acc = sum p8 v (int32);  O = sat20((acc + 2^(shO-1)) >> shO)   per-head scale folded into wo columns
  SiLU            h1 int16 at 64 LSB/unit; LUT1024 on [-8,8) (Q8 out), x>=8: 4 h1, x<-8: 0
- gate            g = sat20((silu_q8 * h3 + 2^(shg-1)) >> shg)        h3 int16 (calibrated scale); padded 172 -> 192 with 0
- residual add    RES = sat16(RES + T)
+ gate            g = sat20((silu_q8 * h3 + 2^(shg-1)) >> shg)        h3 int16 (calibrated scale); zero padded to a multiple of rot
+ residual add    RES = sat(res_bits)(RES + T)
  logits          int24 = requant of the head matvec (4096 LSB per unit); argmax strict '>' (first max wins)
 """
 from __future__ import annotations
@@ -63,8 +68,8 @@ def e4m3_fields(byte):
 
 
 # ---------------------------------------------------------------------------------------------------- ops
-def op_embed(emb_q_row, M, sh):
-    return sat(rshr(emb_q_row.astype(np.int64) * int(M), sh), RES_LIM)
+def op_embed(emb_q_row, M, sh, res_lim=RES_LIM):
+    return sat(rshr(emb_q_row.astype(np.int64) * int(M), sh), res_lim)
 
 
 def rsqrt_parts(m, rsqrt_lut):
@@ -80,27 +85,31 @@ def rsqrt_parts(m, rsqrt_lut):
     return r1, e2
 
 
-def op_norm(x, eps, rsqrt_lut):
+def op_norm(x, eps, rsqrt_lut, nsh=6, t_lim=T_LIM):
     x = x.astype(np.int64)
     ss = int((x * x).sum())
-    m = (ss >> 6) + eps
+    m = (ss >> nsh) + eps
     r1, e2 = rsqrt_parts(m, rsqrt_lut)
     s = 9 + e2 // 2
-    return sat(rshr(x * r1, s), T_LIM)
+    return sat(rshr(x * r1, s), t_lim)
 
 
-def op_fwht(v, signs_neg, nblk):
-    """Random sign flip then unnormalised 64-point Walsh-Hadamard per block, saturating after every stage."""
+def op_fwht(v, signs_neg, nblk, nvalid=None, rot=64, t_lim=T_LIM):
+    """Random sign flip (entries >= nvalid are zeroed) then unnormalised ``rot``-point Walsh-Hadamard per block,
+    saturating after every stage."""
     v = np.where(signs_neg, -v, v).astype(np.int64)
-    v = sat(v, T_LIM)
+    if nvalid is not None:
+        v[nvalid:] = 0
+    v = sat(v, t_lim)
+    ns = rot.bit_length() - 1
     for b in range(nblk):
-        blk = v[b * 64:(b + 1) * 64].copy()
-        for s in range(6):
+        blk = v[b * rot:(b + 1) * rot].copy()
+        for s in range(ns):
             r = blk.reshape(-1, 2, 1 << s)
             a, c = r[:, 0, :].copy(), r[:, 1, :].copy()
-            r[:, 0, :], r[:, 1, :] = sat(a + c, T_LIM), sat(a - c, T_LIM)
+            r[:, 0, :], r[:, 1, :] = sat(a + c, t_lim), sat(a - c, t_lim)
             blk = r.reshape(-1)
-        v[b * 64:(b + 1) * 64] = blk
+        v[b * rot:(b + 1) * rot] = blk
     return v
 
 
@@ -109,8 +118,11 @@ def op_quant(v, sh):
 
 
 def op_mv_rows(C, x, step_bytes, Mt, SH, ob):
-    """C [rows, K] int codes, x int8 [K]; per-row requant."""
-    acc = C.astype(np.int64) @ x.astype(np.int64)
+    """C [rows, K] int codes (or an exact float copy of them), x int8 [K]; per-row requant."""
+    if C.dtype.kind == "f":
+        acc = np.rint(C @ x.astype(C.dtype)).astype(np.int64)
+    else:
+        acc = C.astype(np.int64) @ x.astype(np.int64)
     m4, she = e4m3_fields(step_bytes)
     prod = acc * m4 * int(Mt)
     S = SH - she
@@ -129,10 +141,10 @@ def op_rope(v, cos, sin, sh):
     return out
 
 
-def op_attn(q, K, V, Ma, Sa, shO, lut):
-    """q [8], K/V [n, 8] int8 -> O [8] (int20)."""
+def op_attn(q, K, V, Ma, Sa, shO, lut, t_lim=T_LIM):
+    """q [hd], K/V [n, hd] int8 -> O [hd] (int20)."""
     s = K.astype(np.int64) @ q.astype(np.int64)
-    z = sat((s * int(Ma) + (1 << (Sa - 1))) >> Sa, ZMAX)
+    z = sat((s * int(Ma) + (1 << (Sa - 1))) >> Sa, t_lim)
     d = z.max() - z
     p = lut["exp2"][d & 255] >> np.minimum(d >> 8, 31)
     S = int(p.sum())
@@ -143,14 +155,14 @@ def op_attn(q, K, V, Ma, Sa, shO, lut):
     q1 = (q0 * (2 * 65536 - u)) >> 16
     p8 = np.minimum(P8MAX, (p * P8MAX * q1 + (1 << (15 + e))) >> (16 + e))
     acc = p8 @ V.astype(np.int64)
-    return sat(rshr(acc, shO) if shO else acc, T_LIM), p8
+    return sat(rshr(acc, shO) if shO else acc, t_lim), p8
 
 
-def op_silu_gate(h1, h3, shg, silu_lut):
+def op_silu_gate(h1, h3, shg, silu_lut, t_lim=T_LIM):
     h1 = h1.astype(np.int64)
     idx = np.clip(h1 + luts.SILU_RANGE, 0, 2 * luts.SILU_RANGE - 1)
     sa = np.where(h1 >= luts.SILU_RANGE, h1 << 2, np.where(h1 < -luts.SILU_RANGE, 0, silu_lut[idx]))
-    return sat(rshr(sa * h3.astype(np.int64), shg), T_LIM)
+    return sat(rshr(sa * h3.astype(np.int64), shg), t_lim)
 
 
 # ---------------------------------------------------------------------------------------------------- core
@@ -159,29 +171,39 @@ class GoldenCore:
 
     def __init__(self, prog, qm, instrument=None):
         self.prog, self.qm = prog, qm
+        self.lay = prog.lay
         self.ctx = prog.params["ctx"]
         cfg = prog.cfg
         self.lut = dict(exp2=luts.exp2_table(), recip=luts.recip_table(), rsqrt=luts.rsqrt_table(),
                         silu=luts.silu_table())
-        self.cos, self.sin = luts.cossin_tables(self.ctx, cfg.head_dim)
-        self.signs = prog.sign_bits()                       # bool [n_sites*192]
+        self.cos, self.sin = luts.cossin_tables(self.ctx, cfg.head_dim, cfg.rope_theta)
+        self.signs = prog.sign_bits()                       # bool [sum of padded site widths]
         self.instrument = instrument                        # dict idx -> list collecting max|.| before QUANT
+        self._cf = {}                                       # tensor name -> exact float copy of the codes
         self.reset_cache()
 
+    def _codes(self, name):
+        t = self.qm.tensors[name]
+        if name not in self._cf:
+            fdt = np.float32 if 31 * 127 * t.K < (1 << 24) else np.float64        # exact integer accumulation
+            self._cf[name] = t.codes.astype(fdt)
+        return self._cf[name]
+
     def reset_cache(self):
-        n = self.prog.cfg.n_layers * self.ctx * 32
-        self.KC = np.zeros(n, dtype=np.int64)
-        self.VC = np.zeros(n, dtype=np.int64)
+        lay = self.lay
+        self.KC = np.zeros(lay.kv_depth, dtype=np.int64)
+        self.VC = np.zeros(lay.kv_depth, dtype=np.int64)
         # RES / T / XQ keep their contents between decode steps, exactly like the RAMs (no clearing in hardware)
-        self.RES = np.zeros(64, dtype=np.int64)
-        self.T = np.zeros(1024, dtype=np.int64)
-        self.XQ = np.zeros(192, dtype=np.int64)
+        self.RES = np.zeros(lay.dim, dtype=np.int64)
+        self.T = np.zeros(lay.t_depth, dtype=np.int64)
+        self.XQ = np.zeros(lay.kmax, dtype=np.int64)
 
     def step(self, token, pos, snap=None):
         """Run the program for (token, pos). ``snap``: set of instruction indices after which to record the memory
         state -> returned in ``out['snaps'][idx] = dict(RES=, T=, XQ=)``."""
-        P = self.prog
+        P, lay = self.prog, self.lay
         RES, T, XQ = self.RES, self.T, self.XQ
+        hd, kvd, tl, rl = lay.hd, lay.kv_dim, lay.t_lim, lay.res_lim
         best, bidx, logits = None, 0, None
         snaps = {}
         for idx, ins in enumerate(P.instrs):
@@ -190,14 +212,14 @@ class GoldenCore:
                 best, bidx = -(1 << 62), 0
             elif op == "EMBED":
                 M = P.emb_m[token]
-                RES[:] = op_embed(self.qm.emb_q[token], M, ins["SH"])
+                RES[:] = op_embed(self.qm.emb_q[token], M, ins["SH"], rl)
             elif op == "NORM":
-                T[ins["dst"]:ins["dst"] + 64] = op_norm(RES, ins["eps"], self.lut["rsqrt"])
+                T[ins["dst"]:ins["dst"] + lay.dim] = op_norm(RES, ins["eps"], self.lut["rsqrt"], lay.nsh, tl)
             elif op == "FWHT":
-                n = 64 * ins["nblk"]
+                n = lay.rot * ins["nblk"]
                 b = ins["base"]
                 sb = ins["sbase"]
-                T[b:b + n] = op_fwht(T[b:b + n], self.signs[sb:sb + n], ins["nblk"])
+                T[b:b + n] = op_fwht(T[b:b + n], self.signs[sb:sb + n], ins["nblk"], ins["nvalid"], lay.rot, tl)
             elif op == "QUANT":
                 n, b = ins["n"], ins["src"]
                 if self.instrument is not None:
@@ -206,14 +228,14 @@ class GoldenCore:
             elif op == "MV":
                 t = self.qm.tensors[ins["_tensor"]]
                 r0, R, K = ins["_r0"], ins["rows"], ins["K"]
-                y, acc = op_mv_rows(t.codes[r0:r0 + R, :K], XQ[:K], t.step_bytes[r0:r0 + R], ins["Mt"], ins["SH"],
-                                    ins["ob"])
+                y, acc = op_mv_rows(self._codes(ins["_tensor"])[r0:r0 + R, :K], XQ[:K], t.step_bytes[r0:r0 + R],
+                                    ins["Mt"], ins["SH"], ins["ob"])
                 if self.instrument is not None:
                     self.instrument.setdefault(idx, []).append(int(np.abs(y).max()))
                 if ins["dsel"] == P.DSEL_T:
                     T[ins["dbase"]:ins["dbase"] + R] = y
                 elif ins["dsel"] == P.DSEL_VC:
-                    a = ins["dbase"] + pos * 32
+                    a = ins["dbase"] + pos * kvd
                     self.VC[a:a + R] = y
                 else:
                     logits = y
@@ -223,27 +245,27 @@ class GoldenCore:
             elif op == "ROPE":
                 n = 2 * ins["npairs"]
                 v = T[ins["src"]:ins["src"] + n]
-                fi = np.arange(ins["npairs"]) & 3
+                fi = np.arange(ins["npairs"]) % (hd // 2)
                 out = op_rope(v, self.cos[pos][fi], self.sin[pos][fi], ins["sh"])
                 if ins["dsel"] == 0:
                     T[ins["dbase"]:ins["dbase"] + n] = out
                 else:
-                    a = ins["dbase"] + pos * 32
+                    a = ins["dbase"] + pos * kvd
                     self.KC[a:a + n] = out
             elif op == "ATTN":
                 n = pos + 1
-                rows = ins["kbase"] + np.arange(n)[:, None] * 32 + np.arange(8)[None, :]
-                O, p8 = op_attn(T[ins["qaddr"]:ins["qaddr"] + 8], self.KC[rows], self.VC[rows], ins["Ma"], ins["Sa"],
-                                ins["shO"], self.lut)
+                rows = ins["kbase"] + np.arange(n)[:, None] * kvd + np.arange(hd)[None, :]
+                O, p8 = op_attn(T[ins["qaddr"]:ins["qaddr"] + hd], self.KC[rows], self.VC[rows], ins["Ma"], ins["Sa"],
+                                ins["shO"], self.lut, tl)
                 T[ins["saddr"]:ins["saddr"] + n] = p8
-                T[ins["oaddr"]:ins["oaddr"] + 8] = O
+                T[ins["oaddr"]:ins["oaddr"] + hd] = O
             elif op == "SILU":
                 nv, nt = ins["nvalid"], ins["ntotal"]
-                g = op_silu_gate(T[ins["h1"]:ins["h1"] + nv], T[ins["h3"]:ins["h3"] + nv], ins["shg"], self.lut["silu"])
+                g = op_silu_gate(T[ins["h1"]:ins["h1"] + nv], T[ins["h3"]:ins["h3"] + nv], ins["shg"], self.lut["silu"], tl)
                 T[ins["dst"]:ins["dst"] + nt] = 0
                 T[ins["dst"]:ins["dst"] + nv] = g
             elif op == "ADD":
-                RES[:] = sat(RES + T[ins["src"]:ins["src"] + 64], RES_LIM)
+                RES[:] = sat(RES + T[ins["src"]:ins["src"] + lay.dim], rl)
             elif op == "HALT":
                 pass
             else:
