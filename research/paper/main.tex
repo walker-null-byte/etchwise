@@ -1,0 +1,151 @@
+% OpenTalas preprint draft. DO NOT POST before the provisional patent decision (see README.md).
+% Numbers come from research/{quant,hw,transformer,circuit}/REPORT.md after the independent review
+% (research/review/REVIEW.md). \todo{} marks results still being produced.
+\documentclass[10pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,hyperref,xcolor,siunitx}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\bpw}{\,b/w}
+
+\title{Entropy-Coded Weight Streams for Hardwired-Weight LLM Chips:\\
+An Open Compiler, a Measured Rate Saving, and a ROM-Cell Limit}
+\author{Dilnawaz Hossain Asrafi\thanks{\todo{affiliation / contact}}}
+\date{\todo{date}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Chips with the weights of one language model fixed in mask ROM (``hardwired'' inference, e.g.\ Taalas HC1) trade
+flexibility for density and energy. Their cost is dominated by ROM bits, so the weight format matters more than the
+datapath. We observe that a hardwired chip reads its weights in a fixed order, which removes the main obstacle to
+variable-length codes: no random access is needed. We combine a randomized block-Hadamard rotation, a uniform grid with a
+per-row step, GPTQ on that grid and per-tensor length-limited Huffman codes (ECSQ), and decode them in small streaming
+lanes. On Qwen2.5-0.5B/1.5B and SmolLM2-360M, ECSQ needs about 0.4 bits per weight (about 12\%) fewer than the best
+fixed-rate rotated GPTQ format at equal perplexity, at a decoder cost of about 4.1k transistors per lane
+\todo{update with rotated 3/6 and MR-GPTQ FP4 baselines, seeds}. We release an end-to-end flow from a Llama checkpoint to
+Verilog that is bit-exact against an integer golden model (stories15M, 32 decode steps), an area/cost model that is
+consistent with HC1, and DRC-clean SKY130 layouts showing that multi-bit one-hot via-ROM cells give at most 1.35$\times$
+per bit. \todo{hardware-arithmetic quality result; 8B if available}
+\end{abstract}
+
+\section{Introduction}
+Running a fixed language model on a dedicated chip whose weights are part of the layout removes weight memory traffic
+and its energy. Taalas HC1 hardwires Llama~3.1~8B into an \SI{815}{mm^2} N6 die with mixed 3/6-bit weights and reports
+about 17k tokens/s per user~\cite{taalas_cnx}. For such chips the dominant cost is weight storage: at a few bits per
+weight, an 8B model is 20--30\,Gbit of ROM, and the arithmetic needed for a single user at interactive speed is a
+fraction of a square millimetre (Section~\ref{sec:hw}).
+
+This shifts the design question from ``how fast can we multiply'' to ``how few ROM bits can hold the model at a given
+quality''. Weight-compression research for GPUs is constrained by random access and by decode cost inside matrix kernels,
+which favours fixed-rate formats (INT4, MXFP4/NVFP4) or codebooks/trellises designed for fast lookup. A hardwired chip
+reads every weight exactly once per token in an order fixed at design time. Variable-length codes therefore cost only a
+serial decoder per stream, and the stream boundaries are known at compile time.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item A weight format for fixed-order ROM streams (ECSQ: rotation + uniform grid + GPTQ + per-tensor canonical Huffman)
+  and a fair rate comparison: \todo{final number} bits/weight saved against the best fixed-rate rotated GPTQ format at
+  matched perplexity on three models, with all side information counted.
+\item A streaming lane (Huffman decoder + int6$\times$int8 MAC) synthesized and verified bit-exact; about 4.1k transistors
+  for the decoder at maximum code length 12.
+\item An open compiler from a Llama-architecture checkpoint to a parameterized core (\texttt{ot\_core}) with GQA, online
+  Hadamard rotation and a shared-multiplier vector unit, verified bit-exact against an integer golden model.
+\item A ROM-cell study in the open SKY130 PDK: 16 DRC-clean via-programmed cells and SPICE characterisation, showing a
+  limit of $\le$1.35$\times$ per bit for one-hot multi-bit cells.
+\item An area/power/cost model, with its uncertainty stated, that is consistent with the public HC1 data.
+\end{enumerate}
+We do not claim to match HC1's throughput: our design point is a single user at 150 tokens/s with the KV cache in LPDDR,
+about 100$\times$ slower than HC1.
+
+\section{Background and related work}
+\paragraph{Weight quantization.} GPTQ~\cite{gptq} compensates rounding error using second-order statistics; rotations
+(QuaRot~\cite{quarot}, SpinQuant~\cite{spinquant}, QuIP\#~\cite{quipsharp}) remove outliers before quantization; vector
+and trellis quantizers (AQLM~\cite{aqlm}, QTIP~\cite{qtip}) reach about 2 bits/weight with fast decoders for GPUs.
+Microscaling FP4 formats with rotation and GPTQ are studied in~\cite{mrgptq}.
+\paragraph{Entropy coding of weights.} Deep Compression~\cite{deepcompression} Huffman-coded pruned, quantized weights;
+entropy-constrained scalar quantization with Hessian-weighted distortion was proposed by Choi et al.~\cite{choi2017};
+DeepCABAC~\cite{deepcabac} uses arithmetic coding. Hardware Huffman decoders for LLM weights include
+Huff-LLM~\cite{huffllm}, EntroLLM~\cite{entrollm} and Ecco~\cite{ecco}, all for memory-bandwidth reduction on
+programmable accelerators.
+\paragraph{ROM-based inference.} BitROM~\cite{bitrom} and TOM~\cite{tom} build ternary ROM accelerators; Ankhdjet~\cite{ankhdjet}
+is an open ternary compute-in-ROM compiler on SKY130. Taalas HC1 is a commercial hardwired-model chip. Multi-bit
+mask-ROM cells are old~\cite{us5406511}.
+\paragraph{What is new here.} The pieces exist individually. Our contribution is to quantify the rate saving that
+fixed-order decoding makes available, against strong fixed-rate baselines, with every side bit counted; to put it into
+an open, verified end-to-end flow; and to measure cell-level limits in an open PDK.
+
+\section{Weight format}\label{sec:format}
+\paragraph{Rotation.} Each linear layer's input is multiplied online by a randomized block Hadamard matrix
+$H D$ (block size $r$, random signs $D$), and the weights are stored as $W D H^\top$. The signs are hardwired and cost no
+storage.
+\paragraph{Grid.} Each output row $i$ uses a uniform grid with step $\Delta_i = \alpha\,\sigma_i$, where $\sigma_i$ is the
+row's standard deviation after rotation and $\Delta_i$ is stored as an 8-bit E4M3 value. Integer codes
+$q\in[-31,31]$.
+\paragraph{GPTQ on the grid.} GPTQ is run with the same grid, so error compensation and entropy coding see the same
+codes.
+\paragraph{Coding.} Codes of each tensor use a canonical Huffman code with maximum length 12 (10 costs
+$<$0.01\bpw). Side information counted: code tables (8+4 bits/symbol), 8 bits/row step, 32 bits/tensor scale.
+\paragraph{Operating point.} $\alpha$ trades rate and quality: 0.55 gives about 3.0\bpw, 0.67 about 2.7\bpw.
+
+\section{Stream-ROM architecture}\label{sec:hw}
+Weights are stored as bit streams in binary (or one-hot multi-bit) via-programmed mask ROM and read row-parallel into
+lanes. A lane holds $W$ Huffman decoders and $W$ int6$\times$int8 multipliers feeding an adder tree. At 150 tokens/s an 8B
+model needs about 1,100 weights per cycle at 1\,GHz: 88 lanes of width 16, about \SI{0.3}{mm^2} at N6. The KV cache
+(int8) lives in LPDDR5X: 40\,GB/s at 4K context. \todo{figure: floorplan + lane}
+\paragraph{Area model.} Area $\approx$ ROM bits $\times$ area/bit + periphery (throughput-dependent readout) + lanes +
+PHY/IO + KV. ROM cell area is the dominant uncertainty; we report a central corner and optimistic/pessimistic
+sensitivities (8.5$\times$ span at N6).
+\paragraph{Consistency with HC1.} Configured like HC1 (3.6\bpw, 17k tok/s, KV in SRAM, one die), the central corner gives
+617--1,034\,mm$^2$ over context 1K--8K and KV 8/16 bit, and 800\,mm$^2$/55.7B transistors at 4K fp16 KV, vs
+$\sim$815\,mm$^2$/$\sim$53B. This is a consistency check, not a validation: the corner and the check were developed
+together and the logic density at N6 is derived from HC1.
+
+\section{Compiler and verification}\label{sec:compiler}
+\texttt{opentalas} loads llama2.c or HuggingFace Llama checkpoints, quantizes them with ECSQ, emits a microprogram and a
+parameterized Verilog core (\texttt{ot\_core}), and checks it against an integer golden model in CXXRTL simulation
+(tokens, all logits, all KV rows, per-op traces). The core supports GQA, arbitrary head and model dimensions (non-power-of-two
+RMSNorm folded into the next matvec), online block-Hadamard rotation, and a vector unit with one or two shared multipliers.
+\begin{itemize}
+\item stories260K: bit-exact over 64 decode steps; logic 142k transistors (vector unit 3.7$\times$ smaller than a
+  dedicated-multiplier version).
+\item stories15M: bit-exact over 32 decode steps (all 32,000 logits per step); 232k logic transistors; perplexity
+  float 2.992, float+ECSQ 3.460, integer golden 3.640.
+\item \todo{SmolLM2-135M integer-arithmetic result after the outlier fix}
+\end{itemize}
+
+\section{ROM cells in SKY130}\label{sec:cells}
+We drew 16 via-programmed cells (binary and one-hot $b$=2..4 with one or two select-line layers), all DRC-clean in Magic
+and KLayout, extracted them, and simulated readout in ngspice over 9 PVT corners (216 runs) plus random-data functional
+tests. The binary cell is 0.483\,$\mu$m$^2$. The best one-hot cell (b=2, two line layers including a met3 strap not yet
+drawn) is 1.35$\times$ denser per bit (1.30$\times$ with periphery); with one line layer the gain is about 1.04$\times$;
+$b\ge4$ loses. Leakage does not limit 2,048 cells per bit line; a bit-plane-major read order keeps energy per bit equal
+to the binary cell. Connectivity was checked by extraction, not full LVS; functional tests at 512 rows sample 12 rows.
+
+\section{Evaluation}\label{sec:eval}
+\subsection{Rate vs quality}
+\todo{Table: bits to match for ECSQ vs NVFP4 RTN, NVFP4/MXFP4 + Had + GPTQ, INT3 g64 + Had + GPTQ, INT4 per-row + Had +
+GPTQ, 3/6 mix with and without rotation; 3 models; mean$\pm$std over 3 seeds.}
+Existing single-seed result (Qwen2.5-1.5B, WikiText-2 / C4): ECSQ matches INT3 g64+Had+GPTQ (3.30\bpw) at 2.91/2.84\bpw,
+and NVFP4 RTN (4.5\bpw) at 3.17/3.21\bpw.
+\subsection{Hardware arithmetic}
+\todo{W-only vs W+A8 vs W+A8+KV8 perplexity; embedding/LM-head ECSQ all-in bpw; zero-shot tasks.}
+\subsection{Chip-level cost}
+Llama-3.1-8B, N6, central corner, binary ROM, 150 tok/s, int8 KV in LPDDR at 4K, 8-bit embedding/LM head, at matched
+3/6-mix quality: 3/6 mix 665\,mm$^2$, INT3 g64+Had+GPTQ 604\,mm$^2$, ECSQ 536\,mm$^2$. At matched INT3+Had quality ECSQ saves
+0.4\bpw on the block linears, 9\% of area. Unit cost without NRE \$190; with mask NRE \$310 and assumed engineering NRE
+\$610 at 100k units (\$232 at 1M). \todo{1B at 28nm row; power with stated assumptions}
+
+\section{Limitations}
+No silicon and no standard-cell place-and-route; lane counts are untimed generic-gate synthesis. ROM area at FinFET nodes
+is scaled from SKY130 by a grid-unit rule that Ankhdjet's own ASAP7 estimate suggests may be optimistic by up to
+2.5$\times$. Power is a model with assumed constants. A single ROM defect desynchronizes a variable-length stream until
+the next row start; ECC/sync cost and ROM redundancy are not modelled. Shared lanes need loadable Huffman tables or a
+shared code. Results are on models up to 1.5B \todo{8B}. Fixed weights cannot be updated after fabrication.
+
+\section{Conclusion}
+\todo{after results}
+
+\bibliographystyle{plain}
+\bibliography{refs}
+\end{document}
