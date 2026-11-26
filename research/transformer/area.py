@@ -18,6 +18,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--tok", default=None)
+    ap.add_argument("--data", default="models/TinyStoriesV2-GPT4-valid.txt")
     ap.add_argument("--out", required=True)
     ap.add_argument("--lanes", type=int, default=4)
     ap.add_argument("--nmul", type=int, default=1)
@@ -30,7 +31,7 @@ def main(argv=None):
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     kw = dict(alpha=0.55, ctx=256, cache=out / "calib.pkl", n_cal=a.n_cal, n_shift_cal=2, verbose=False,
-              res_bits=a.res_bits, t_bits=a.t_bits, tok=a.tok)
+              res_bits=a.res_bits, t_bits=a.t_bits, tok=a.tok, data=a.data)
     if a.hw == "dyn":
         kw["hw"] = dict(dyn=("attn", "o", "ffn", "down", "head"), gdyn=True, wide_h3=True, pbits=a.pbits)
     c = compile_model(a.model, **kw)

@@ -329,7 +329,7 @@ With the default 16-bit RES the compiler picks `res_frac = 0` and the integer go
 required making the wo / w2 output width follow `t_bits`) gives `res_frac = 8` and the 14.4 above.  The remaining 1.37x
 over float+ECSQ is much larger than for the stories models and was not investigated (candidate causes: int8 activation
 quantisation with those outliers, int8 KV, 8-bit probabilities, the small calibration set).  So a SmolLM2-class core needs
-24-bit RES/T RAMs at least; the area cost of that was not measured.
+24-bit RES/T RAMs at least; the area cost of that was not measured.  **Section 10 diagnoses and closes this gap (1.014x).**
 
 ### 9.6 Limitations of the generalised core
 
@@ -343,3 +343,244 @@ quantisation with those outliers, int8 KV, 8-bit probabilities, the small calibr
 - The matvec requant (56-bit product shifter per row) is untouched and is now 50-67% of the logic.
 - stories15M quality at alpha = 0.55: perplexity is 1.05x float+ECSQ (260K: 1.03x), but top-1 agreement golden vs ECSQ-float is
   0.896 (0.948 for 260K); no alpha sweep was run for 15M.  The 15M RTL test covered 32 steps, not 64.
+
+## 10. Closing the integer-vs-float gap: error attribution and per-token dynamic scales
+
+Section 9.5 left SmolLM2-135M at 1.37x float+ECSQ with the cause unknown.  This section adds an error-attribution
+harness, finds the cause (static scales sized for one massive-activation token), and fixes it with three cheap
+hardware changes, kept bit-exact between golden and RTL.  All runs are CPU only.
+
+### 10.1 Harness
+
+- **`batch.BatchCore`** runs the microcode program for a whole teacher-forced sequence at once (positions batched,
+  BLAS matmuls, causal masks).  With every mechanism exact it is **bit-identical** to stepping `GoldenCore`
+  (tested on random configs, including 24-bit and outlier cases).  It is 15-25x faster: golden perplexity of
+  stories15M on 7,336 tokens takes 33 s instead of about 800 s; SmolLM2 on 4,199 tokens takes 83-150 s.  The QUANT
+  shift calibration and `flow.evaluate_quality` now use it, and Hessian collection uses a batched float forward
+  (`FloatModel.forward_seq`).  stories15M compiles in 84 s instead of 453 s.  The old numbers are reproduced
+  (260K: 4.918 / 4.773 / 3.536; 15M: 3.637 vs 3.640, float+ECSQ 3.459, float 2.9925).
+- **Mechanisms.**  Every integer approximation is a named switch that can be made *ideal*: the exact real arithmetic,
+  kept in the same integer units so exact and ideal ops compose.  With all switches ideal the core computes
+  float + ECSQ (checked to 4e-14 with float64 codes, 2e-5 with the float32 copy used now).  The switches are:
+
+  | key | approximation | key | approximation |
+  |---|---|---|---|
+  | resr / ress | residual rounding / saturation | score | score scale to Q8 log2 units |
+  | rsqrt | RMSNorm 1/sqrt (LUT + Newton, integer mean) | exp | exp2 LUT + shift |
+  | normq | RMSNorm Q7 output rounding | recip | softmax reciprocal |
+  | tsat | T saturation | p8 | probability rounding |
+  | a8r / a8c | int8 matvec-input rounding / clipping (per site kind: attn, o, ffn, down, head) | pvout | p.V output rounding |
+  | qk16 | q, k matvec outputs | h13 | w1 / w3 outputs |
+  | rope | Q14 cos/sin tables | silu | SiLU LUT |
+  | qk8 | int8 q, k after RoPE | gate | gate product rounding |
+  | v8 | int8 v | logit | logits |
+
+  Two views are reported: **only** (a single mechanism integer, everything else ideal: its cost alone) and **loo**
+  (everything integer except one mechanism: the gain from fixing it).  Any key can also be restricted to one layer.
+- `research/transformer/attrib.py` runs the experiments and rebuilds variant programs from a cached ECSQ model in
+  seconds.  `outliers.py` gives the activation statistics, `attr_table.py` prints the tables, `area.py` runs the
+  synthesis comparisons and `rtl_smol.py` runs the big-model RTL simulation.
+- **Evaluation sets.**
+  - SmolLM2: 24 held-out TinyStories stories, **4,199 tokens** (section 9.5 used 1,113).  64 calibration stories
+    (12,019 tokens) for the Hessians and GPTQ; 12 for the shift calibration.
+  - stories15M: 40 stories, 7,336 tokens.
+  - stories260K: 40 stories, 7,960 tokens.
+
+### 10.2 Diagnosis
+
+**Outlier structure (SmolLM2, float model, 8 sequences):**
+
+- The massive activations belong to **one token, position 0 (BOS, `<|endoftext|>`)**, the attention sink.
+- **Layer 11's down-projection** writes |x| = 19,813 into **residual channel 507**.  The gate channels doing this
+  are 1229 and 1487, at 2,308 and 1,014, against a median per-token gate max of 1.4: a 1,600x ratio.  The
+  value stays in the stream for layers 11-27.
+- Layer 28's down-projection (gate channel 678 at 2,592) removes it again.
+- Smaller BOS-only spikes appear in the layer 2, 9 and 10 gates (ratio 20-76x).
+- Every other token has max |residual| of 70-560.  The normalised inputs (attn / ffn / head) have max/median
+  ratios of only 1.2-2.1, and K, V and q only 1.2-2.4.
+
+**The core's static scales** are calibrated on the maximum over all tokens, so they are set by BOS:
+
+- The **gate** has a static shift that puts its maximum at 4,096 T units.  A typical token's gate then gets about
+  1-3 integer levels in layer 11.
+- The **down-site QUANT shift** is likewise set by BOS.
+
+Attribution of the old arithmetic (24-bit RES / T for SmolLM2; % of perplexity over float+ECSQ for "only", % of
+the golden excess removed for "loo"):
+
+| mechanism | SmolLM2 only | SmolLM2 loo | 15M only | 15M loo | 260K only | 260K loo |
+|---|---:|---:|---:|---:|---:|---:|
+| **a8r (int8 input rounding)** | **+35.4%** | **82%** | **+4.75%** | **90%** | +0.87% | 34% |
+| - of which down site | +31.3% | 71% | +3.64% | 77% | +0.53% | 9% |
+| - ffn / head / o / attn sites | +0.85 / +0.38 / +0.19 / -0.12% | | +0.11 / +0.12 / +0.15 / +0.10% | | +0.23 / +0.02 / -0.01 / +0.07% | |
+| **gate rounding (static shift)** | **+6.59%** | 1% | +0.08% | 4% | -0.02% | 10% |
+| p8 (8-bit probabilities) | +0.91% | -1% | +0.25% | -2% | +0.03% | 9% |
+| qk8 (int8 q / k) | +0.50% | -3% | +0.16% | 18% | **+1.65%** | **56%** |
+| normq | +0.16% | -16% | +0.01% | -3% | +0.02% | 3% |
+| resr | +0.07% | -5% | +0.06% | 18% | +0.00% | 3% |
+| h13 | +0.10% | -5% | +0.03% | -5% | +0.04% | 9% |
+| silu (LUT) | -0.13% | -1% | +0.12% | 8% | -0.37% | 3% |
+| v8, rsqrt, rope, score, exp, recip, pvout, ress, tsat, a8c, logit, qk16 | each within +-0.05% | | each within +-0.05% | | each within +-0.05% | |
+| **golden / float+ECSQ** | **1.356x** | | **1.051x** | | **1.030x** | |
+
+Reading the table:
+
+- The "loo" values are not additive.  Removing one small error source changes which rounding pattern the rest
+  produce, which moves perplexity by about +-1% (several loo entries are negative).  "Only" is the cleaner measure.
+- **Clipping costs nothing** (a8c, ress, tsat are about 0).  The loss is resolution for typical tokens, because
+  the static scales are sized for BOS.
+- 24-bit RES itself is fine (resr +0.07%).
+
+### 10.3 Fixes (all hardware-plausible, golden and RTL in lockstep)
+
+1. **Per-token dynamic QUANT shift** (`dyn` bit per QUANT op):
+   - A first pass computes max |T| over the vector (abs + compare into the MAC accumulator).  The shift is
+     `max(sh, bitlen(max) - 7)`, so the largest element lands in [64, 127].  The bit length comes from the
+     existing priority encoder.
+   - The shift of the last QUANT is kept in a 6-bit register **XSH**.  The matvec row requant now shifts by
+     **SH - she - XSH**; SH is compiled for input shift 0, so static programs give bit-identical results.
+   - Cost: n + 1 cycles per dynamic QUANT.
+2. **Per-token dynamic SILU gate shift** (`dyn`, `gt` fields):
+   - A first pass computes max |silu x h3|.  The shift is `max(shg, bitlen(max) - gt)`, so |gate| < 2^gt.
+   - The SILU shift (static or dynamic) goes to register **ESH**.  The next QUANT adds it to XSH and clears it, so
+     the down matvec undoes both exponents.  The gate vector is effectively block floating point with one exponent
+     per token.
+   - Cost: hidden + 1 cycles per layer.
+3. **Wide h3** (`wide_h3`): w3's output is t_bits wide at 2^(t_bits-3) per calibrated max, instead of int16 at 2^13.
+   The gate target becomes `gt = t_bits - 2 - log2(rot)` (FWHT headroom; 16 at t_bits 24), instead of 12.  No
+   cycles; the multiplier was already wide enough.
+4. **Probability width** `pbits` (default 8, adopted 12).  p = min(P, round(p_exp * P / sum)) with P = 2^pbits - 1.
+   The p.V output shift grows by pbits - 8, and the wo requant constant absorbs the remaining ratio
+   (2^pb - 1) / (255 x 2^(pb-8)).  The scale folded into wo's columns is unchanged, so the ECSQ weights are reused.
+5. **Compiler: `res_frac` is limited by min(res_bits, t_bits)**, because the wo / w2 outputs (residual updates)
+   pass through T at the residual scale.  Without this cap, RES 24 / T 20 collapsed on SmolLM2 (ppl 74,252): BOS's
+   19,813 update saturated in T.
+
+CLI / flow: `--dyn attn,o,ffn,down,head --gdyn --wide-h3 --pbits 12` (`hw=` dict in `compile_model`).
+
+Candidates that the evidence did not support:
+
+- **SmoothQuant-style per-channel scales.** Folding a ~1,000x column scale into the rotated, row-normalised ECSQ
+  weights would inflate w2's row std and destroy its quantisation.
+- **An outlier side path.** The per-token exponent already removes the BOS outlier's effect on typical tokens.
+- **Block-floating-point residual.** RES is only dim words, so plain 24-bit fixed point is cheap, and the attribution
+  shows residual rounding at +0.07%.
+- **Rotation before the residual requant** and **LUT changes** (all LUT mechanisms are below 0.05%).
+
+### 10.4 Results
+
+SmolLM2-135M variants (24-bit RES / T unless noted), 4,199 tokens: float 7.469, float+ECSQ 8.547:
+
+| arithmetic | golden ppl | golden / float+ECSQ |
+|---|---:|---:|
+| static scales (before) | 11.593 | 1.356x |
+| dynamic QUANT at the down site only | 9.615 | 1.125x |
+| + dynamic gate shift | 8.981 | 1.051x |
+| dynamic QUANT at all sites + dynamic gate | 8.862 | 1.037x |
+| + wide h3 | 8.785 | 1.028x |
+| **+ 12-bit probabilities (adopted)** | **8.666** | **1.014x** |
+| adopted, RES 20 / T 24 | 8.853 | 1.036x |
+| adopted, RES 20 / T 20 | 8.943 | 1.046x |
+| dynamic all + gate, RES 20 / T 20 | 8.829 | 1.033x |
+| dynamic all + gate, RES 16 / T 20 (res_frac = 0) | 27,600 | collapse |
+
+Before / after for all three models (adopted arithmetic; stories models at their default 16-bit RES / 20-bit T):
+
+| model (eval tokens) | float | float+ECSQ | golden before | golden after | after / float+ECSQ |
+|---|---:|---:|---:|---:|---:|
+| SmolLM2-135M, RES/T 24 (4,199) | 7.469 | 8.547 | 11.593 (1.356x) | **8.666** | **1.014x** |
+| stories15M (7,336) | 2.992 | 3.459 | 3.637 (1.051x) | **3.469** | **1.003x** |
+| stories260K (7,960) | 3.536 | 4.773 | 4.918 (1.030x) | **4.877** | **1.022x** |
+
+Other variants:
+
+- **stories15M:** dynamic all + gate 3.474; + wide h3 3.481; dynamic down + gate 3.491.
+- **stories260K:** dynamic all + gate 4.873; pbits 12 alone 4.929.
+- **Top-1 agreement.**  260K golden vs ECSQ-float went from 0.948 to 0.950.
+
+**Remaining attribution with the adopted arithmetic** ("only", % over float+ECSQ):
+
+| mechanism | SmolLM2 | stories15M | stories260K |
+|---|---:|---:|---:|
+| a8r (int8 input rounding, now per-token scaled) | +0.91% | +0.20% | +0.20% |
+| qk8 (int8 q / k, static scale) | +0.37% | +0.16% | **+1.65%** |
+| normq (Q7 norm output) | +0.27% | +0.01% | +0.02% |
+| h13 | +0.10% | +0.02% | +0.03% |
+| resr | +0.07% | +0.05% | +0.00% |
+| silu | -0.15% | +0.12% | -0.37% |
+| p8 / gate / everything else | <= 0.03% each | <= 0.04% each | <= 0.04% each |
+
+### 10.5 Cost
+
+Logic, Yosys generic gates, same cell table (ROM/RAM blackboxed).  "Before" is the pre-change source re-synthesised
+with the same flow:
+
+| design | before | dynamic + wide h3, pbits 8 | adopted (pbits 12) | delta |
+|---|---:|---:|---:|---:|
+| stories260K, L=4, NMUL=1: total | 141,906 | 153,828 | **156,912** | +15,006 (+10.6%) |
+| - vector unit | 72,572 | 81,362 | 83,864 | +11,292 |
+| - matvec engine (8-bit requant shift - XSH) | 71,406 | 72,162 | 72,162 | +756 |
+| - flops | 554 | 572 | 572 | +18 (XSH, ESH, QUANT shift) |
+| stories15M, L=16: total | 235,472 | - | **247,344** | +11,872 (+5.0%) |
+| - vector unit | 77,292 | - | 88,592 | +11,300 |
+
+**Logic.**
+
+- The vector unit grows by about 11.3k transistors at either size.  That covers the abs / compare max-reduction
+  feeding the accumulator, the two shift computations, the wider probability path, and the larger accumulator for
+  the gate products: ACCW >= t_bits + 18 bits, unchanged at 260K / 15M widths.
+- The relative cost falls with model size: +10.6% at 260K and +5.0% at 15M.  At SmolLM2 or 8B scale it is
+  negligible next to the lane array.
+
+**Storage.**
+
+- 12-bit probabilities need no extra RAM: they live in T, which is already 20+ bits wide.
+- SmolLM2 needs RES / T at 24 bits instead of 16 / 20.  That adds 576 x 8 = 4.6 kbit of RES and about
+  7.3k x 4 = 29 kbit of T.  The KV cache is 23.6 Mbit at ctx 256, so this is under 0.2% of the RAM.
+
+**Cycles.**
+
+- One extra pass per dynamic QUANT (n + 1) and per SILU (hidden + 1).
+- stories260K: 118,590 to 121,460 cycles / token (+2.4%, 64-step average).
+- stories15M: about 1.286 M to 1.301 M (+1.2%, 16 steps).
+- SmolLM2 at L=64: 3.69-3.80 M cycles / token, of which about 145 k (3.9%) is the extra passes.
+- The max could instead be tracked during the preceding FWHT's last stage / the matvec writes, which would remove
+  most of these cycles; this was not done.
+
+### 10.6 Verification
+
+- **stories260K, adopted arithmetic, L=4:** RTL vs golden over **64 consecutive decode steps**.  token_out,
+  all 512 logits and all KV rows match 64/64, and a 60-op RES / T / XQ trace at step 9 matches.
+- **stories15M, adopted arithmetic, L=16:** **16/16 steps** bit-exact (32,000 logits each, KV rows, 60-op trace).
+- **SmolLM2-135M, adopted arithmetic (RES / T 24, pbits 12), L=64:** **4/4 decode steps** (BOS + "Once upon a")
+  bit-exact on token_out, all 49,152 logits and all KV rows of the 30 layers.
+  - Wall clock: RTL / ROM image generation 59 s (now vectorised; the old per-symbol Python encoding would not fit
+    in memory), CXXRTL export + g++ -O1 192 s, simulation 166 s for 4 steps (about 41 s / token, about 90 k
+    cycles/s).
+  - Longer runs are only a matter of time, at about 41 s per token.
+- **Tests:**
+  - `tests/test_transformer_batch.py`: BatchCore vs stepped golden, bit-exact.  All-ideal = float+ECSQ.  Covers
+    16/20 and 24/24 bits, injected BOS-like massive activations, dynamic QUANT at all sites or only down, dynamic
+    gate, wide h3, pbits 10 / 12.  Also unit tests of the dynamic QUANT and SILU shift definitions.
+  - `tests/test_transformer_param.py`: two new random configs simulated in CXXRTL against golden.  `dyn_outlier24`
+    is 24/24 bits with all dynamic options, pbits 12 and injected outliers.  `dyn_hd20` is 16/20 bits with all
+    dynamic options, NMUL=2, L=8 and rotation block 8.  The old cases now also start with the outlier token.
+
+### 10.7 Limitations and open problems
+
+- **SmolLM2 needs 24-bit RES and T** even with dynamic scales: 20/20 gives 1.046x and 16-bit RES collapses.
+  - The BOS massive activation (19,813) has to live in the residual next to values of order 0.01-1.
+  - A per-token exponent on RES (block floating point with the alignment shift in ADD) would allow 16 bits.  It was
+    not needed for the target, since 24-bit RES is a few kbit.
+- **Remaining SmolLM2 gap (1.4%):**
+  - Per-token int8 resolution (a8r +0.9%).
+  - Static int8 q/k (+0.4%).
+  - The Q7 norm output (+0.3%).
+- **stories260K is limited by int8 q/k** (+1.65%; head_dim 8).  A per-head dynamic q shift (the score scale
+  absorbs it) is the obvious next step; not done.
+- **Each perplexity is one calibration and rotation seed.**  Moving the rounding pattern alone changes perplexity by
+  about +-1% (the negative loo entries), so ratios within about 1% of each other are not significant.
+- **The SmolLM2 eval is still TinyStories, out of domain for SmolLM2, and 4,199 tokens.**  No wikitext or zero-shot
+  evaluation was run.
+- **The dynamic passes cost cycles** (2-4%) that max tracking in the producing op would remove.
+- **The SmolLM2 RTL run covered 4 steps, not 64**, at about 41 s per step on CPU.

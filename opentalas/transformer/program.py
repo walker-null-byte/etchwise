@@ -158,7 +158,10 @@ def derive_scales(cfg: Config, st: dict, margin=1.1, res_bits=16, t_bits=20, rot
     """``wide_h3``: h3 is a t_bits-wide matvec output at 2^(t_bits-3) per calibrated max (instead of int16 at 2^13),
     and the static gate target is set by the T headroom of the FWHT (t_bits - 2 - log2(rot) bits instead of 12)."""
     res = st["res"] * margin
-    res_frac = int(min(10, math.floor(math.log2(30000.0 * 2.0 ** (res_bits - 16) / res))))
+    # the wo / w2 outputs (residual updates, as large as the residual itself) are written to T at the residual scale,
+    # so the scale must fit both RAMs
+    rb = min(res_bits, t_bits)
+    res_frac = int(min(10, math.floor(math.log2(30000.0 * 2.0 ** (rb - 16) / res))))
     sq8 = [120.0 / (st["qr"][l] * margin) for l in range(cfg.n_layers)]
     sk8 = [list(120.0 / (np.maximum(st["kr"][l], 1e-6) * margin)) for l in range(cfg.n_layers)]
     sv8 = [list(120.0 / (np.maximum(st["v"][l], 1e-6) * margin)) for l in range(cfg.n_layers)]
