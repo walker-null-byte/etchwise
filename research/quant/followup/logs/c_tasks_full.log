@@ -1,0 +1,4 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/338 [00:00<?, ?it/s]Loading weights:  21%|██        | 71/338 [00:00<00:00, 696.16it/s]Loading weights:  42%|████▏     | 141/338 [00:00<00:00, 683.13it/s]Loading weights:  62%|██████▏   | 210/338 [00:00<00:00, 679.53it/s]Loading weights:  82%|████████▏ | 278/338 [00:00<00:00, 660.51it/s]Loading weights: 100%|██████████| 338/338 [00:00<00:00, 698.14it/s]
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 21198.65it/s]
+== qwen2.5-1.5b BF16

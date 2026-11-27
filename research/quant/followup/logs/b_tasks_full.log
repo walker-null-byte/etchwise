@@ -1,3 +1,58 @@
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
 Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 16852.06it/s]
 == qwen2.5-0.5b BF16
+   arc_easy: acc=0.6452 acc_norm=0.5842 (n=2376)
+   arc_challenge: acc=0.2935 acc_norm=0.3225 (n=1172)
+   hellaswag: acc=0.4065 acc_norm=0.5216 (n=10042)
+   piqa: acc=0.7024 acc_norm=0.7008 (n=1838)
+   winogrande: acc=0.5683 (n=1267)
+   block_bpw=16.000 total_bpw=16.000 ppl=13.076  (0s quant, 42s eval)
+== qwen2.5-0.5b NVFP4 RTN
+   arc_easy: acc=0.6452 acc_norm=0.5829 (n=2376)
+   arc_challenge: acc=0.2867 acc_norm=0.3131 (n=1172)
+   hellaswag: acc=0.3933 acc_norm=0.5090 (n=10042)
+   piqa: acc=0.6915 acc_norm=0.6915 (n=1838)
+   winogrande: acc=0.5588 (n=1267)
+   block_bpw=4.500 emb_bpw=8.018 total_bpw=5.471 ppl=14.387  (29s quant, 41s eval)
+== qwen2.5-0.5b NVFP4 +Had16 +GPTQ mse
+   arc_easy: acc=0.6532 acc_norm=0.6040 (n=2376)
+   arc_challenge: acc=0.2875 acc_norm=0.3208 (n=1172)
+   hellaswag: acc=0.3976 acc_norm=0.5082 (n=10042)
+   piqa: acc=0.7002 acc_norm=0.7024 (n=1838)
+   winogrande: acc=0.5580 (n=1267)
+   block_bpw=4.500 emb_bpw=8.018 total_bpw=5.471 ppl=13.520  (54s quant, 41s eval)
+== qwen2.5-0.5b INT3 g64 +Had +GPTQ
+   arc_easy: acc=0.5812 acc_norm=0.5290 (n=2376)
+   arc_challenge: acc=0.2637 acc_norm=0.2944 (n=1172)
+   hellaswag: acc=0.3739 acc_norm=0.4726 (n=10042)
+   piqa: acc=0.6801 acc_norm=0.6670 (n=1838)
+   winogrande: acc=0.5604 (n=1267)
+   block_bpw=3.297 emb_bpw=8.018 total_bpw=4.600 ppl=15.110  (47s quant, 42s eval)
+== qwen2.5-0.5b 3/6-bit mix g64 +Had +GPTQ
+   arc_easy: acc=0.6023 acc_norm=0.5425 (n=2376)
+   arc_challenge: acc=0.2645 acc_norm=0.3012 (n=1172)
+   hellaswag: acc=0.3786 acc_norm=0.4836 (n=10042)
+   piqa: acc=0.6823 acc_norm=0.6774 (n=1838)
+   winogrande: acc=0.5604 (n=1267)
+   block_bpw=3.757 emb_bpw=8.018 total_bpw=4.933 ppl=14.553  (56s quant, 42s eval)
+== qwen2.5-0.5b ECSQ a=0.528 +Had +GPTQ
+   arc_easy: acc=0.5901 acc_norm=0.5244 (n=2376)
+   arc_challenge: acc=0.2585 acc_norm=0.2978 (n=1172)
+   hellaswag: acc=0.3902 acc_norm=0.4984 (n=10042)
+   piqa: acc=0.6785 acc_norm=0.6757 (n=1838)
+   winogrande: acc=0.5659 (n=1267)
+   block_bpw=3.070 ent=3.002 emb_bpw=8.018 total_bpw=4.435 ppl=14.500  (48s quant, 41s eval)
+== qwen2.5-0.5b ECSQ a=0.603 +Had +GPTQ
+   arc_easy: acc=0.6195 acc_norm=0.5657 (n=2376)
+   arc_challenge: acc=0.2901 acc_norm=0.3242 (n=1172)
+   hellaswag: acc=0.3791 acc_norm=0.4872 (n=10042)
+   piqa: acc=0.6774 acc_norm=0.6866 (n=1838)
+   winogrande: acc=0.5501 (n=1267)
+   block_bpw=2.867 ent=2.818 emb_bpw=8.018 total_bpw=4.289 ppl=15.219  (46s quant, 42s eval)
+== qwen2.5-0.5b ECSQ a=0.528 +Had +GPTQ | emb ECSQ a=0.55 +Had +GPTQ
+   arc_easy: acc=0.5779 acc_norm=0.5185 (n=2376)
+   arc_challenge: acc=0.2577 acc_norm=0.2986 (n=1172)
+   hellaswag: acc=0.3864 acc_norm=0.4958 (n=10042)
+   piqa: acc=0.6785 acc_norm=0.6725 (n=1838)
+   winogrande: acc=0.5643 (n=1267)
+   block_bpw=3.070 ent=3.002 emb_bpw=3.017 total_bpw=3.057 ppl=14.916  (47s quant, 41s eval)

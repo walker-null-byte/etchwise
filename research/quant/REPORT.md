@@ -41,7 +41,10 @@ vary by ≤ 0.02 bpw.
 **Downstream (zero-shot ARC-e/c, HellaSwag, PIQA, WinoGrande).**
 - At equal perplexity, ECSQ is within the paired stderr (about 0.5-1 points) of the fixed-rate formats.
 - On Qwen 0.5B, all ~3-bit formats lose 1.5-3.5 points of mean accuracy against BF16.
-- See TASKS_TLDR.
+- NVFP4 + Had + GPTQ is lossless on 0.5B (-0.1 ± 0.3 points, full sets).
+- At equal perplexity, ECSQ matches the rotated 3/6 mix (-0.1 ± 0.4) and beats INT3 g64 + Had + GPTQ (+1.8 ± 0.5)
+  with 0.4-0.7 fewer bpw.
+- 1.5B task numbers are provisional (300-document subsets); the full-set run is in progress.
 
 **Hardware arithmetic (W + int8 activations + int8 KV, at the 3/6-matched ECSQ point).**
 - Static per-tensor power-of-two A8 with the RTL's max rule is unusable: ppl ×4.4 on 0.5B, ×1.7 on 1.5B. Almost all
@@ -49,16 +52,20 @@ vary by ≤ 0.02 bpw.
 - With an int16 down_proj input and MSE-chosen power-of-two scales elsewhere, A8 + KV8 costs +7.5 % ppl on both
   models.
 - Dynamic per-token power-of-two A8 alone costs +1.9 % (0.5B).
-- **The int8 KV cache (static per-head scales) is now the largest single cost: +2.8-5.1 % ppl** (best: MSE-chosen
-  scales on 1.5B, or Q left in bf16 on 0.5B).
-- The RTL needs a wider down_proj input path and a better KV scheme before the weight-only numbers can be quoted for
-  the chip.
+- An int8 KV cache with the RTL's per-head static scales costs +4.6-5.1 %.
+- **A per-channel K scale fixes most of the KV cost.** The scale is shared by each RoPE channel pair, so it commutes
+  with RoPE and folds into Q. KV8 then costs only +1.0 % (0.5B) / +0.6 % (1.5B).
+- Best full path: MSE A8 + int16 down_proj input + KV8 with per-channel K. It costs +3.7 % (0.5B) and +3.1 % (1.5B)
+  over weight-only.
+- The RTL needs a wider (or dynamically scaled) down_proj input and per-channel K scales before the weight-only
+  numbers can be quoted for the chip.
 
 **Embedding / LM head (C2).**
 - ECSQ + Had + GPTQ on the tied embedding at alpha 0.55: 3.0 bpw instead of 8, at +2-3 % ppl.
 - That brings all-in bpw from 4.44 to 3.06 (0.5B) and from 3.82 to 3.06 (1.5B).
 - GPTQ is essential here: RTN at the same rate costs +19 %.
-- Recommended all-in operating point: see EMB_TLDR.
+- **Recommended all-in operating point: ≈ 3.16-3.18 bpw.** Block alpha 0.47 + LM head alpha 0.55 matches the
+  rotated 3/6 mix's ppl (which is at 4.93 / 4.41 bpw all-in with its 8-bit embedding) on both Qwen models.
 
 **Other results from the original study (unchanged):**
 - Entropy coding makes 2.25-2.75 bpw usable.
@@ -224,7 +231,8 @@ Still open:
   the most important missing baseline.
 * **Activation path in the RTL.**
   - Make the down_proj input wider (int16) or give it per-token dynamic scaling. Static int8 fails there.
-  - Use a better KV8 scheme (per-channel K, or calibrated clipping). KV8 costs 3-5 % ppl now.
+  - Implement per-channel K scales folded into Q. This brought KV8 from +5 % to +1 % in simulation; it is not
+    yet in the RTL.
   - Make GPTQ / calibration aware of activation quantization.
   - Model softmax, norm and residual precision, which the simulation leaves in floating point.
 * **Calibration control.** In-domain calibration at 0.5B / 360M: 0.5B uses WikiText-only calibration. C4 numbers are
@@ -447,7 +455,15 @@ Modes:
 
 Softmax, norms and the residual stream stay in floating point. WikiText-2 ppl:
 
-HW_TABLE
+Each cell gives ppl, then the change relative to W only.
+
+| model | weights (block bpw) | W only | KV8 | KV8 per-ch K | A8 static (RTL rule) | A8 static, down int16 + KV8 | A8 mse, down int16 + KV8 | A8 mse, down int16 + KV8 per-ch K | A8 dyn | A8 dyn + KV8 | A8 dyn + KV8 mse | A8 dyn + KV8 per-ch K |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Qwen2.5-0.5B | ECSQ a=0.528 +Had +GPTQ (3.07) | 14.500 | 15.17 (+5 %) | 14.65 (+1 %) | 63.2 (×4.4) | 16.51 (+14 %) | 15.59 (+8 %) | 15.04 (+4 %) | 14.77 (+2 %) | 15.47 (+7 %) | 15.45 (+7 %) | 14.93 (+3 %) |
+| Qwen2.5-0.5B | 3/6-bit mix g64 +Had +GPTQ (3.76) | 14.553 | 15.23 (+5 %) |  | 61.8 (×4.2) | 16.54 (+14 %) | 15.63 (+7 %) |  | 14.82 (+2 %) | 15.52 (+7 %) |  |  |
+| Qwen2.5-0.5B | BF16 (16.00) | 13.076 | 13.61 (+4 %) |  | 51.1 (×3.9) | 14.75 (+13 %) | 13.97 (+7 %) |  | 13.31 (+2 %) | 13.85 (+6 %) | 13.80 (+6 %) |  |
+| Qwen2.5-1.5B | ECSQ a=0.527 +Had +GPTQ (3.07) | 9.984 | 10.49 (+5 %) | 10.04 (+1 %) | 17.34 (+74 %) | 11.40 (+14 %) | 10.74 (+8 %) | 10.30 (+3 %) |  | 10.82 (+8 %) | 10.61 (+6 %) | 10.36 (+4 %) |
+| Qwen2.5-1.5B | BF16 (16.00) | 9.270 | 9.59 (+3 %) |  | 15.37 (+66 %) | 10.40 (+12 %) | 9.84 (+6 %) |  |  | 9.90 (+7 %) | 9.74 (+5 %) |  |
 
 Per-site diagnosis (BF16 weights + rotation, 8 eval chunks, 0.5B), each site alone with the static rule:
 
@@ -467,9 +483,13 @@ Findings:
   and the LM-head input needs an MSE / clipping scale.
 * With those two fixes, A8 + KV8 costs +7.5 % ppl at the 3/6-matched point on both models.
 * Dynamic per-token A8 + KV8 costs +6.7 % (0.5B) and +8.4 % (1.5B). With MSE-chosen KV scales it is +6.3 % on 1.5B.
-* **KV8 (static, per head) is the largest remaining term.**
-  - 0.5B: +4.6 %, or +3.5 % with Q left in bf16.
-  - 1.5B: +5.1 %, or +2.8 % with MSE-chosen scales.
+* **KV8 with the RTL's per-head scales costs +4.6 % (0.5B) and +5.1 % (1.5B).**
+  - MSE-chosen per-head scales: +4.5 % / +2.8 %.
+  - Leaving Q in bf16: +3.5 % (0.5B).
+* **A per-channel K scale shared by RoPE pairs brings KV8 down to +1.0 % / +0.6 %.** It costs no extra hardware: the
+  scale folds into Q, and V stays per head.
+* **Best measured end-to-end path:** MSE power-of-two A8 + int16 down_proj input + KV8 with per-channel K. It costs
+  +3.7 % (0.5B) and +3.1 % (1.5B) over weight-only.
 * **ECSQ and the rotated 3/6 mix degrade identically under A8 / KV8** (0.5B: 15.59 vs 15.63 with
   `mse;down_in=s16+kv`). The weight-format comparison is therefore unchanged by the activation path.
 
@@ -483,7 +503,23 @@ How it is done:
 
 "All-in" = all ROM bits / all parameters (embedding, norms and biases included).
 
-EMB_TABLE
+| model | block linears | embedding / LM head | block bpw | emb bpw | all-in bpw | WikiText-2 ppl |
+|---|---|---|---:|---:|---:|---:|
+| Qwen2.5-0.5B | ECSQ a=0.528 +Had +GPTQ | 8-bit RTN | 3.07 | 8.02 | 4.44 | 14.500 |
+| Qwen2.5-0.5B | ECSQ a=0.528 +Had +GPTQ | ECSQ a=0.55 +GPTQ | 3.07 | 3.02 | 3.06 | 14.988 |
+| Qwen2.5-0.5B | ECSQ a=0.528 +Had +GPTQ | ECSQ a=0.55 +Had +GPTQ | 3.07 | 3.02 | 3.06 | 14.916 |
+| Qwen2.5-0.5B | ECSQ a=0.528 +Had +GPTQ | ECSQ a=0.55 +Had RTN | 3.07 | 3.01 | 3.06 | 17.287 |
+| Qwen2.5-0.5B | ECSQ a=0.528 +Had +GPTQ | ECSQ a=0.67 +Had +GPTQ | 3.07 | 2.73 | 2.98 | 15.155 |
+| Qwen2.5-0.5B | ECSQ a=0.528 +Had +GPTQ | ECSQ a=0.81 +Had +GPTQ | 3.07 | 2.46 | 2.90 | 15.446 |
+| Qwen2.5-0.5B | ECSQ a=0.470 +Had +GPTQ | ECSQ a=0.55 +Had +GPTQ | 3.21 | 3.02 | 3.16 | 14.544 |
+| Qwen2.5-0.5B | ECSQ a=0.470 +Had +GPTQ | ECSQ a=0.67 +Had +GPTQ | 3.21 | 2.73 | 3.08 | 14.796 |
+| Qwen2.5-0.5B | ECSQ a=0.390 +Had +GPTQ | ECSQ a=0.55 +Had +GPTQ | 3.47 | 3.02 | 3.35 | 14.253 |
+| Qwen2.5-1.5B | ECSQ a=0.527 +Had +GPTQ | ECSQ a=0.55 +Had +GPTQ | 3.07 | 3.01 | 3.06 | 10.182 |
+| Qwen2.5-1.5B | ECSQ a=0.527 +Had +GPTQ | ECSQ a=0.81 +Had +GPTQ | 3.07 | 2.45 | 2.98 | 10.445 |
+| Qwen2.5-1.5B | ECSQ a=0.470 +Had +GPTQ | ECSQ a=0.55 +Had +GPTQ | 3.21 | 3.01 | 3.18 | 10.043 |
+| Qwen2.5-1.5B | ECSQ a=0.527 +Had +GPTQ | 8-bit RTN | 3.07 | 8.01 | 3.82 | 9.984 |
+| Qwen2.5-0.5B | 3/6-bit mix g64 +Had +GPTQ (reference) | 8-bit RTN | 3.76 | 8.02 | 4.93 | 14.553 |
+| Qwen2.5-1.5B | 3/6-bit mix g64 +Had +GPTQ (reference) | 8-bit RTN | 3.77 | 8.02 | 4.41 | 10.033 |
 
 Findings:
 * **Alpha 0.55 + Had + GPTQ on the LM head is the recommended setting.**
@@ -492,7 +528,14 @@ Findings:
   - All-in bpw falls from 4.44 to 3.06 (0.5B) and from 3.82 to 3.06 (1.5B).
   - Alphabet ≤ 24 symbols, max code length 12: the same decoder as the block linears.
 * Without GPTQ the same rate costs +19 %. Without the Hadamard it costs +0.5 % more ppl and needs 35 symbols.
-* EMB_MATCHED
+* **At equal quality, all-in bpw drops from 4.93 / 4.41 to 3.16 / 3.18.** The comparison is with the rotated 3/6 mix
+  plus an 8-bit embedding.
+  - Setting: block linears at alpha 0.47 (3.21 bpw) and the LM head at alpha 0.55.
+  - ppl: 14.544 vs 14.553 (0.5B), 10.043 vs 10.033 (1.5B).
+  - Part of this gain is not specific to ECSQ: a fixed-rate format could also quantize its LM head below 8 bit with
+    GPTQ. That was not measured.
+  - **Recommended all-in operating point: about 3.1-3.2 bpw** (block alpha ≈ 0.47-0.53, LM-head alpha 0.55, Had +
+    GPTQ on both).
 
 Arithmetic for Llama-3.1-8B: 8.03 B parameters, an untied embedding + head of 2 × 525 M, and block linears at
 2.78 bpw (the hw estimator's point).
@@ -514,14 +557,57 @@ How the tasks are scored:
 - Mean = unweighted mean over the 5 tasks.
 - "vs BF16" = paired per-document difference, ± stderr.
 
-TASKS_TABLE
+Qwen2.5-0.5B, **full sets** (ARC-e 2376, ARC-c 1172, HellaSwag 10042, PIQA 1838, WinoGrande 1267 documents):
 
-Findings: TASKS_FINDINGS
+| method | block bpw | ppl | arc_easy | arc_challenge | hellaswag | piqa | winogrande | mean | Δ mean vs BF16 (paired) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| BF16 | 16.00 | 13.08 | 58.4 ± 1.0 | 32.3 ± 1.4 | 52.2 ± 0.5 | 70.1 ± 1.1 | 56.8 ± 1.4 | 53.9 |  |
+| NVFP4 RTN | 4.50 | 14.39 | 58.3 ± 1.0 | 31.3 ± 1.4 | 50.9 ± 0.5 | 69.2 ± 1.1 | 55.9 ± 1.4 | 53.1 | -0.8 ± 0.3 |
+| NVFP4 +Had16 +GPTQ mse | 4.50 | 13.52 | 60.4 ± 1.0 | 32.1 ± 1.4 | 50.8 ± 0.5 | 70.2 ± 1.1 | 55.8 ± 1.4 | 53.9 | -0.1 ± 0.3 |
+| INT3 g64 +Had +GPTQ | 3.30 | 15.11 | 52.9 ± 1.0 | 29.4 ± 1.3 | 47.3 ± 0.5 | 66.7 ± 1.1 | 56.0 ± 1.4 | 50.5 | -3.5 ± 0.4 |
+| 3/6-bit mix g64 +Had +GPTQ | 3.76 | 14.55 | 54.3 ± 1.0 | 30.1 ± 1.3 | 48.4 ± 0.5 | 67.7 ± 1.1 | 56.0 ± 1.4 | 51.3 | -2.6 ± 0.4 |
+| ECSQ a=0.528 +Had +GPTQ | 3.07 | 14.50 | 52.4 ± 1.0 | 29.8 ± 1.3 | 49.8 ± 0.5 | 67.6 ± 1.1 | 56.6 ± 1.4 | 51.2 | -2.7 ± 0.4 |
+| ECSQ a=0.603 +Had +GPTQ | 2.87 | 15.22 | 56.6 ± 1.0 | 32.4 ± 1.4 | 48.7 ± 0.5 | 68.7 ± 1.1 | 55.0 ± 1.4 | 52.3 | -1.7 ± 0.4 |
+| ECSQ a=0.528 +Had +GPTQ, LM head ECSQ a=0.55 +Had +GPTQ (3.06 all-in) | 3.07 | 14.92 | 51.9 ± 1.0 | 29.9 ± 1.3 | 49.6 ± 0.5 | 67.2 ± 1.1 | 56.4 ± 1.4 | 51.0 | -3.0 ± 0.4 |
+
+Qwen2.5-1.5B, **provisional: 300-document subsets per task** (fixed random draw, the same for every method). The full-set rerun (HellaSwag 3000) is in progress; regenerate with `analyze.py`:
+
+| method | block bpw | ppl | arc_easy | arc_challenge | hellaswag | piqa | winogrande | mean | Δ mean vs BF16 (paired) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| BF16 | 16.00 | 9.27 | 69.7 ± 2.7 | 44.7 ± 2.9 | 63.7 ± 2.8 | 74.3 ± 2.5 | 61.3 ± 2.8 | 62.7 |  |
+| NVFP4 RTN | 4.50 | 9.90 | 65.0 ± 2.8 | 41.7 ± 2.9 | 62.3 ± 2.8 | 74.0 ± 2.5 | 62.3 ± 2.8 | 61.1 | -1.7 ± 0.8 |
+| NVFP4 +Had16 +GPTQ mse | 4.50 | 9.46 | 69.0 ± 2.7 | 46.3 ± 2.9 | 64.7 ± 2.8 | 74.0 ± 2.5 | 63.0 ± 2.8 | 63.4 | +0.7 ± 0.7 |
+| 3/6-bit mix g64 +Had +GPTQ | 3.77 | 10.03 | 69.3 ± 2.7 | 45.0 ± 2.9 | 63.7 ± 2.8 | 72.0 ± 2.6 | 60.3 ± 2.8 | 62.1 | -0.7 ± 0.8 |
+| ECSQ a=0.527 +Had +GPTQ | 3.07 | 9.98 | 72.7 ± 2.6 | 46.0 ± 2.9 | 62.0 ± 2.8 | 72.0 ± 2.6 | 63.0 ± 2.8 | 63.1 | +0.4 ± 0.9 |
+
+Findings:
+* **Our scorer reproduces lm-eval's numbers for this model.** BF16 Qwen2.5-0.5B scores ARC-e acc 64.5, ARC-c acc_norm
+  32.3, HellaSwag acc_norm 52.2, PIQA 70.2 and WinoGrande 56.8, the commonly reported values.
+* **Losses against BF16 on 0.5B (full sets):**
+  - NVFP4 + Had + GPTQ is lossless (-0.1 ± 0.3).
+  - NVFP4 RTN loses 0.8 ± 0.3.
+  - Every ~3-bit format loses 1.7-3.5 points of mean accuracy.
+* **At equal perplexity, ECSQ is at least as good as the fixed-rate formats** (0.5B, paired over all 16.7k
+  documents):
+  - ECSQ at 3.07 bpw vs the rotated 3/6 mix at 3.76 bpw: -0.1 ± 0.4 points.
+  - ECSQ at 2.87 bpw vs INT3 g64 + Had + GPTQ at 3.30 bpw: +1.8 ± 0.5 points.
+* **Accuracy does not follow perplexity exactly at this resolution.** ECSQ alpha 0.603 has higher ppl than alpha 0.528
+  but scores 1.1 points more, mostly on ARC-e (+4.2). Treat differences of 1-2 points between formats of similar ppl
+  as unresolved. Tasks were scored for one seed only.
+* **The ECSQ LM head (3.06 bpw all-in) costs a further 0.2 ± 0.3 points** against the 8-bit embedding.
+* **1.5B (provisional subsets):**
+  - Every rotated GPTQ format is within ±1 point of BF16.
+  - ECSQ vs the rotated 3/6 mix: +1.1 ± 0.9.
+  - NVFP4 RTN: -1.7 ± 0.8.
 
 ### Skipped / reduced, and why
 * **The GPU was thermally throttled** (85-94 °C, 25-50 W) for much of the session. To fit:
   - task scoring first used 1000-document subsets (0.5B) and 300-document subsets (1.5B). It then turned out to be
-    cheap, and the full sets were rerun. TASKS_SCOPE
+    cheap, and the full sets were rerun.
+    - 0.5B: done on the full sets.
+    - 1.5B: the rerun (8 configs, HellaSwag limited to a fixed random 3000 of 10042, other tasks full) was cut off
+      when the session ended. It was relaunched and is still running, so the 1.5B task table above is the
+      300-document subset.
   - The 1.5B A8 / KV8 table covers only ECSQ and BF16 (no 3/6 mix); on 0.5B the two weight formats behave
     identically.
   - 1.5B LM-head ECSQ: two alphas plus one matched point.
