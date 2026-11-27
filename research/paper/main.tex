@@ -21,12 +21,16 @@ flexibility for density and energy. Their cost is dominated by ROM bits, so the 
 datapath. We observe that a hardwired chip reads its weights in a fixed order, which removes the main obstacle to
 variable-length codes: no random access is needed. We combine a randomized block-Hadamard rotation, a uniform grid with a
 per-row step, GPTQ on that grid and per-tensor length-limited Huffman codes (ECSQ), and decode them in small streaming
-lanes. On Qwen2.5-0.5B/1.5B and SmolLM2-360M, ECSQ needs about 0.4 bits per weight (about 12\%) fewer than the best
-fixed-rate rotated GPTQ format at equal perplexity, at a decoder cost of about 4.1k transistors per lane
-\todo{update with rotated 3/6 and MR-GPTQ FP4 baselines, seeds}. We release an end-to-end flow from a Llama checkpoint to
+lanes. On Qwen2.5-0.5B/1.5B and SmolLM2-360M, ECSQ needs 0.33--0.57 bits per weight (9--16\%) fewer than the best
+fixed-rate scalar format with the same rotation and GPTQ (INT3/INT4 groups, MR-GPTQ-style NVFP4/MXFP4) at equal
+perplexity, with seed-to-seed variation of $\le$0.02 bits, at a decoder cost of about 4.1k transistors per lane.
+A fixed-rate 2-D vector codebook recovers most of this gain on the Qwen models but not on SmolLM2. Compressing the
+tied embedding/LM head the same way gives 3.1--3.2 bits per parameter all-in at the quality of a rotated 3/6-bit mix
+with an 8-bit embedding (4.4--4.9). We release an end-to-end flow from a Llama checkpoint to
 Verilog that is bit-exact against an integer golden model (stories15M, 32 decode steps), an area/cost model that is
 consistent with HC1, and DRC-clean SKY130 layouts showing that multi-bit one-hot via-ROM cells give at most 1.35$\times$
-per bit. \todo{hardware-arithmetic quality result; 8B if available}
+per bit. Per-token dynamic activation scales bring the core's integer arithmetic to within 1.4\% of float+ECSQ
+perplexity on SmolLM2-135M.
 \end{abstract}
 
 \section{Introduction}
@@ -45,8 +49,9 @@ serial decoder per stream, and the stream boundaries are known at compile time.
 \paragraph{Contributions.}
 \begin{enumerate}
 \item A weight format for fixed-order ROM streams (ECSQ: rotation + uniform grid + GPTQ + per-tensor canonical Huffman)
-  and a fair rate comparison: \todo{final number} bits/weight saved against the best fixed-rate rotated GPTQ format at
-  matched perplexity on three models, with all side information counted.
+  and a fair rate comparison: 0.33--0.57 bits/weight saved against the best fixed-rate scalar format with the same
+  rotation and GPTQ at matched perplexity on three models and three seeds, with all side information counted, and an
+  honest comparison with fixed-rate vector quantization.
 \item A streaming lane (Huffman decoder + int6$\times$int8 MAC) synthesized and verified bit-exact; about 4.1k transistors
   for the decoder at maximum code length 12.
 \item An open compiler from a Llama-architecture checkpoint to a parameterized core (\texttt{ot\_core}) with GQA, online
@@ -132,12 +137,59 @@ to the binary cell. Connectivity was checked by extraction, not full LVS; functi
 
 \section{Evaluation}\label{sec:eval}
 \subsection{Rate vs quality}
-\todo{Table: bits to match for ECSQ vs NVFP4 RTN, NVFP4/MXFP4 + Had + GPTQ, INT3 g64 + Had + GPTQ, INT4 per-row + Had +
-GPTQ, 3/6 mix with and without rotation; 3 models; mean$\pm$std over 3 seeds.}
-Existing single-seed result (Qwen2.5-1.5B, WikiText-2 / C4): ECSQ matches INT3 g64+Had+GPTQ (3.30\bpw) at 2.91/2.84\bpw,
-and NVFP4 RTN (4.5\bpw) at 3.17/3.21\bpw.
+All formats use the same Hessians and calibration sets (0.5B/360M: WikiText-2 train; 1.5B: C4 + WikiText-2) and all
+fixed-rate baselines get the same randomized Hadamard rotation and GPTQ. FP4 baselines follow MR-GPTQ~\cite{mrgptq}:
+group-size Hadamard, MSE-chosen block scales, GPTQ on the E2M1 grid. Table~\ref{tab:match} gives the ECSQ rate that
+matches each fixed-rate format's WikiText-2 perplexity (log-perplexity interpolation over an $\alpha$ sweep).
+
+\begin{table}[t]\centering\small
+\caption{ECSQ bits/weight needed to match each fixed-rate format (saving in brackets). All baselines use Hadamard +
+GPTQ unless noted. $\pm$: std over 3 seeds (calibration draw and Hadamard signs).}\label{tab:match}
+\begin{tabular}{lrlll}\toprule
+format & b/w & Qwen2.5-0.5B & SmolLM2-360M & Qwen2.5-1.5B\\\midrule
+NVFP4 (RTN, reference) & 4.50 & 3.13 ($-$1.37) & 3.16 ($-$1.34) & 3.17 ($-$1.33)\\
+NVFP4, MR-GPTQ-style & 4.50 & 3.79 ($-$0.71) & 3.67 ($-$0.83) & 3.91 ($-$0.59)\\
+MXFP4, MR-GPTQ-style & 4.25 & 3.61 ($-$0.64) & 3.44 ($-$0.81) & 3.58 ($-$0.67)\\
+INT4 g128 & 4.16 & 3.76 ($-$0.39) & -- & 3.75 ($-$0.41)\\
+INT4 per-row & 4.02 & 3.59 ($-$0.43) & 3.55 ($-$0.47) & 3.52 ($-$0.49)\\
+3/6-bit mix g64 (Taalas proxy) & 3.76 & 3.063$\pm$0.017 ($-$0.69) & 3.16 ($-$0.61) & 3.048$\pm$0.018 ($-$0.70)\\
+INT3 g32 & 3.59 & 3.02 ($-$0.57) & -- & --\\
+INT3 g64 & 3.30 & 2.889$\pm$0.017 ($-$0.41) & 2.89 ($-$0.40) & 2.912$\pm$0.009 ($-$0.39)\\
+VQ2, 6 bits/pair & 3.00 & 2.92 ($-$0.08) & 2.42 ($-$0.59) & 2.97 ($-$0.04)\\\bottomrule
+\end{tabular}\end{table}
+
+Rotation and GPTQ make the older baselines much stronger: the rotated 3/6 mix improves on the unrotated one by
+0.47--1.5 perplexity, and MR-GPTQ NVFP4 improves on RTN by 0.44--0.87. Against the best scalar fixed-rate format at each
+quality level ECSQ saves 0.33--0.57\bpw (9--16\%); at the rotated 3/6 mix's quality the best fixed-rate format is INT3 g32
+(3.59\bpw), so the fair saving there is about 0.57\bpw. Seed-to-seed perplexity std is 0.03--0.06, which moves
+bits-to-match by $\le$0.02. Results on C4 (1.5B) are similar or slightly larger.
+
+\paragraph{Vector quantization.} A fixed-rate 2-D vector quantizer (64-entry codebook per pair, with rotation and GPTQ) is
+within 0.04--0.08\bpw of ECSQ on both Qwen models but 0.59\bpw worse on SmolLM2. Variable-length coding is therefore not the
+only route to most of the gain on Qwen; trellis/lattice codebooks (QTIP, QuIP\#) were not run and are the key missing
+baseline. ECSQ's advantage is robustness across models with a decoder that has no codebook.
+
+\paragraph{Embedding and LM head.} Coding the tied embedding/LM head with ECSQ ($\alpha$=0.55, Hadamard + GPTQ on the LM-head
+Hessian) costs 3.0 instead of 8\bpw for +2--3\% perplexity (+19\% without GPTQ). With block linears at $\alpha$=0.47 the
+all-in rate is 3.16/3.18\bpw at perplexity 14.544/10.043 (0.5B/1.5B), vs 4.93/4.41\bpw all-in at 14.553/10.033 for the rotated
+3/6 mix with an 8-bit embedding. Part of this gain would also be available to fixed-rate formats (not measured).
+
+\subsection{Downstream tasks}
+Zero-shot ARC-e/c, HellaSwag, PIQA and WinoGrande use lm-evaluation-harness v0.4 prompts and metrics (re-implemented;
+BF16 Qwen2.5-0.5B reproduces commonly reported values). On Qwen2.5-0.5B (full sets, mean accuracy, paired difference to
+BF16): BF16 53.9; NVFP4 RTN $-$0.8$\pm$0.3; NVFP4 MR-GPTQ $-$0.1$\pm$0.3; INT3 g64 $-$3.5$\pm$0.4; rotated 3/6 mix
+(3.76\bpw) $-$2.6$\pm$0.4; ECSQ at 3.07\bpw $-$2.7$\pm$0.4. ECSQ at 3.07\bpw and the rotated 3/6 mix are equal within error
+($-$0.1$\pm$0.4) with 0.69 fewer bits per weight. \todo{1.5B full-set task numbers (run in progress)}
+
 \subsection{Hardware arithmetic}
-\todo{W-only vs W+A8 vs W+A8+KV8 perplexity; embedding/LM-head ECSQ all-in bpw; zero-shot tasks.}
+We simulate int8 activations at every linear input (after the online rotation, power-of-two scales) and an int8 KV cache
+at the 3/6-matched ECSQ point (3.07\bpw). A static per-tensor rule that never clips is unusable (perplexity $\times$4.4 on
+0.5B, +74\% on 1.5B), almost entirely because of massive activations at the FFN down-projection input. With int16 codes
+there, MSE-chosen scales elsewhere and per-channel K scales shared by RoPE pairs (foldable into Q), A8+KV8 costs +3.7\% (0.5B)
+and +3.1\% (1.5B). ECSQ and the rotated 3/6 mix degrade identically, so the activation path does not change the
+weight-format comparison. In the generated core, per-token dynamic scales reach 1.014$\times$ float+ECSQ on SmolLM2-135M
+(Section~\ref{sec:compiler}).
+
 \subsection{Chip-level cost}
 Llama-3.1-8B, N6, central corner, binary ROM, 150 tok/s, int8 KV in LPDDR at 4K, 8-bit embedding/LM head, at matched
 3/6-mix quality: 3/6 mix 665\,mm$^2$, INT3 g64+Had+GPTQ 604\,mm$^2$, ECSQ 536\,mm$^2$. At matched INT3+Had quality ECSQ saves
@@ -149,10 +201,18 @@ No silicon and no standard-cell place-and-route; lane counts are untimed generic
 is scaled from SKY130 by a grid-unit rule that Ankhdjet's own ASAP7 estimate suggests may be optimistic by up to
 2.5$\times$. Power is a model with assumed constants. A single ROM defect desynchronizes a variable-length stream until
 the next row start; ECC/sync cost and ROM redundancy are not modelled. Shared lanes need loadable Huffman tables or a
-shared code. Results are on models up to 1.5B \todo{8B}. Fixed weights cannot be updated after fabrication.
+shared code. Results are on models up to 1.5B (Qwen2.5, SmolLM2); Llama-family and 8B models are not yet evaluated, and QTIP/QuIP\#
+were not run. Quality is perplexity and five zero-shot tasks only. Fixed weights cannot be updated after fabrication.
 
 \section{Conclusion}
-\todo{after results}
+A hardwired-weight chip reads its weights in a fixed order, so variable-length weight codes cost only a small serial
+decoder. With rotation and GPTQ on the same grid, per-tensor Huffman-coded scalar quantization saves 9--16\% of weight
+bits against the best fixed-rate scalar formats at equal quality, robustly across models and seeds, and lets the
+embedding/LM head shrink to about 3 bits, giving about 3.2 bits per parameter all-in at the quality of a rotated
+3/6-bit mix. Fixed-rate vector codebooks recover most of the gain on some models, so the case for entropy coding rests on
+robustness and a codebook-free decoder rather than on rate alone. We release \todo{decide what is released} the
+compiler, models of area and cost, and SKY130 cell layouts. Next steps are 8B evaluation, trellis-codebook baselines,
+standard-cell implementation of the lane, and a test chip.
 
 \bibliographystyle{plain}
 \bibliography{refs}
