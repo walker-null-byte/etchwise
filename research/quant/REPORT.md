@@ -42,9 +42,10 @@ vary by ≤ 0.02 bpw.
 - At equal perplexity, ECSQ is within the paired stderr (about 0.5-1 points) of the fixed-rate formats.
 - On Qwen 0.5B, all ~3-bit formats lose 1.5-3.5 points of mean accuracy against BF16.
 - NVFP4 + Had + GPTQ is lossless on 0.5B (-0.1 ± 0.3 points, full sets).
-- At equal perplexity, ECSQ matches the rotated 3/6 mix (-0.1 ± 0.4) and beats INT3 g64 + Had + GPTQ (+1.8 ± 0.5)
-  with 0.4-0.7 fewer bpw.
-- 1.5B task numbers are provisional (300-document subsets); the full-set run is in progress.
+- At equal perplexity on 0.5B, ECSQ matches the rotated 3/6 mix (-0.1 ± 0.4) and beats INT3 g64 + Had + GPTQ
+  (+1.8 ± 0.5) with 0.4-0.7 fewer bpw.
+- On Qwen 1.5B (full sets, HellaSwag 3000 docs), ECSQ at 3.07 bpw is within error of BF16 (-0.2 ± 0.4) and of NVFP4
+  MR-GPTQ at 4.5 bpw (-0.1 ± 0.4), and scores +1.0 ± 0.4 over the rotated 3/6 mix at equal ppl (one seed).
 
 **Hardware arithmetic (W + int8 activations + int8 KV, at the 3/6-matched ECSQ point).**
 - Static per-tensor power-of-two A8 with the RTL's max rule is unusable: ppl ×4.4 on 0.5B, ×1.7 on 1.5B. Almost all
@@ -570,15 +571,18 @@ Qwen2.5-0.5B, **full sets** (ARC-e 2376, ARC-c 1172, HellaSwag 10042, PIQA 1838,
 | ECSQ a=0.603 +Had +GPTQ | 2.87 | 15.22 | 56.6 ± 1.0 | 32.4 ± 1.4 | 48.7 ± 0.5 | 68.7 ± 1.1 | 55.0 ± 1.4 | 52.3 | -1.7 ± 0.4 |
 | ECSQ a=0.528 +Had +GPTQ, LM head ECSQ a=0.55 +Had +GPTQ (3.06 all-in) | 3.07 | 14.92 | 51.9 ± 1.0 | 29.9 ± 1.3 | 49.6 ± 0.5 | 67.2 ± 1.1 | 56.4 ± 1.4 | 51.0 | -3.0 ± 0.4 |
 
-Qwen2.5-1.5B, **provisional: 300-document subsets per task** (fixed random draw, the same for every method). The full-set rerun (HellaSwag 3000) is in progress; regenerate with `analyze.py`:
+Qwen2.5-1.5B, **full sets except HellaSwag** (ARC-e 2376, ARC-c 1172, HellaSwag a fixed random 3000 of 10042, PIQA 1838, WinoGrande 1267 documents; the same documents for every method):
 
 | method | block bpw | ppl | arc_easy | arc_challenge | hellaswag | piqa | winogrande | mean | Δ mean vs BF16 (paired) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| BF16 | 16.00 | 9.27 | 69.7 ± 2.7 | 44.7 ± 2.9 | 63.7 ± 2.8 | 74.3 ± 2.5 | 61.3 ± 2.8 | 62.7 |  |
-| NVFP4 RTN | 4.50 | 9.90 | 65.0 ± 2.8 | 41.7 ± 2.9 | 62.3 ± 2.8 | 74.0 ± 2.5 | 62.3 ± 2.8 | 61.1 | -1.7 ± 0.8 |
-| NVFP4 +Had16 +GPTQ mse | 4.50 | 9.46 | 69.0 ± 2.7 | 46.3 ± 2.9 | 64.7 ± 2.8 | 74.0 ± 2.5 | 63.0 ± 2.8 | 63.4 | +0.7 ± 0.7 |
-| 3/6-bit mix g64 +Had +GPTQ | 3.77 | 10.03 | 69.3 ± 2.7 | 45.0 ± 2.9 | 63.7 ± 2.8 | 72.0 ± 2.6 | 60.3 ± 2.8 | 62.1 | -0.7 ± 0.8 |
-| ECSQ a=0.527 +Had +GPTQ | 3.07 | 9.98 | 72.7 ± 2.6 | 46.0 ± 2.9 | 62.0 ± 2.8 | 72.0 ± 2.6 | 63.0 ± 2.8 | 63.1 | +0.4 ± 0.9 |
+| BF16 | 16.00 | 9.27 | 71.7 ± 0.9 | 44.8 ± 1.5 | 67.8 ± 0.9 | 76.0 ± 1.0 | 63.3 ± 1.4 | 64.7 |  |
+| NVFP4 RTN | 4.50 | 9.90 | 66.9 ± 1.0 | 41.3 ± 1.4 | 65.7 ± 0.9 | 75.9 ± 1.0 | 62.0 ± 1.4 | 62.4 | -2.3 ± 0.4 |
+| NVFP4 +Had16 +GPTQ mse | 4.50 | 9.46 | 72.4 ± 0.9 | 44.5 ± 1.5 | 66.9 ± 0.9 | 75.5 ± 1.0 | 63.3 ± 1.4 | 64.5 | -0.2 ± 0.3 |
+| INT3 g64 +Had +GPTQ | 3.30 | 10.25 | 71.5 ± 0.9 | 40.4 ± 1.4 | 63.9 ± 0.9 | 74.4 ± 1.0 | 62.1 ± 1.4 | 62.5 | -2.3 ± 0.4 |
+| 3/6-bit mix g64 +Had +GPTQ | 3.77 | 10.03 | 72.7 ± 0.9 | 42.4 ± 1.4 | 65.4 ± 0.9 | 75.1 ± 1.0 | 61.9 ± 1.4 | 63.5 | -1.2 ± 0.4 |
+| ECSQ a=0.527 +Had +GPTQ | 3.07 | 9.98 | 73.4 ± 0.9 | 45.3 ± 1.5 | 65.5 ± 0.9 | 74.8 ± 1.0 | 63.3 ± 1.4 | 64.5 | -0.2 ± 0.4 |
+| ECSQ a=0.592 +Had +GPTQ | 2.89 | 10.22 | 71.8 ± 0.9 | 41.8 ± 1.4 | 65.4 ± 0.9 | 75.5 ± 1.0 | 61.2 ± 1.4 | 63.1 | -1.6 ± 0.4 |
+| ECSQ a=0.527 +Had +GPTQ, LM head ECSQ a=0.55 +Had +GPTQ (3.06 all-in) | 3.07 | 10.18 | 73.4 ± 0.9 | 45.9 ± 1.5 | 65.4 ± 0.9 | 74.4 ± 1.0 | 61.6 ± 1.4 | 64.1 | -0.6 ± 0.4 |
 
 Findings:
 * **Our scorer reproduces lm-eval's numbers for this model.** BF16 Qwen2.5-0.5B scores ARC-e acc 64.5, ARC-c acc_norm
@@ -595,19 +599,23 @@ Findings:
   but scores 1.1 points more, mostly on ARC-e (+4.2). Treat differences of 1-2 points between formats of similar ppl
   as unresolved. Tasks were scored for one seed only.
 * **The ECSQ LM head (3.06 bpw all-in) costs a further 0.2 ± 0.3 points** against the 8-bit embedding.
-* **1.5B (provisional subsets):**
-  - Every rotated GPTQ format is within ±1 point of BF16.
-  - ECSQ vs the rotated 3/6 mix: +1.1 ± 0.9.
-  - NVFP4 RTN: -1.7 ± 0.8.
+* **1.5B (full sets, HellaSwag 3000 documents; paired over 9.65k documents):**
+  - ECSQ at 3.07 bpw is within error of BF16 (-0.2 ± 0.4) and of NVFP4 + Had + GPTQ at 4.5 bpw (-0.1 ± 0.4).
+  - ECSQ at 3.07 bpw vs the rotated 3/6 mix at 3.77 bpw (equal ppl): +1.0 ± 0.4 points.
+  - ECSQ at 2.89 bpw vs INT3 g64 + Had + GPTQ at 3.30 bpw (equal ppl): +0.7 ± 0.4 points.
+  - The ECSQ LM head (3.06 bpw all-in) costs a further 0.3 ± 0.3 points.
+  - NVFP4 RTN and INT3 g64 both lose 2.3 ± 0.4.
+  - The 0.5B result (ECSQ = 3/6 mix) and the 1.5B result (ECSQ ahead by 1.0) together support "at least as good at
+    equal ppl", not "better": one seed, and differences of ~1 point between formats of similar ppl were unresolved
+    on 0.5B.
 
 ### Skipped / reduced, and why
 * **The GPU was thermally throttled** (85-94 °C, 25-50 W) for much of the session. To fit:
   - task scoring first used 1000-document subsets (0.5B) and 300-document subsets (1.5B). It then turned out to be
     cheap, and the full sets were rerun.
     - 0.5B: done on the full sets.
-    - 1.5B: the rerun (8 configs, HellaSwag limited to a fixed random 3000 of 10042, other tasks full) was cut off
-      when the session ended. It was relaunched and is still running, so the 1.5B task table above is the
-      300-document subset.
+    - 1.5B: rerun with 8 configs, HellaSwag limited to a fixed random 3000 of 10042 (other tasks full) to save GPU
+      time. The run was cut off once when a session ended and was relaunched; the table above is the complete rerun.
   - The 1.5B A8 / KV8 table covers only ECSQ and BF16 (no 3/6 mix); on 0.5B the two weight formats behave
     identically.
   - 1.5B LM-head ECSQ: two alphas plus one matched point.

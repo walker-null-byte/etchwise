@@ -179,7 +179,12 @@ Zero-shot ARC-e/c, HellaSwag, PIQA and WinoGrande use lm-evaluation-harness v0.4
 BF16 Qwen2.5-0.5B reproduces commonly reported values). On Qwen2.5-0.5B (full sets, mean accuracy, paired difference to
 BF16): BF16 53.9; NVFP4 RTN $-$0.8$\pm$0.3; NVFP4 MR-GPTQ $-$0.1$\pm$0.3; INT3 g64 $-$3.5$\pm$0.4; rotated 3/6 mix
 (3.76\bpw) $-$2.6$\pm$0.4; ECSQ at 3.07\bpw $-$2.7$\pm$0.4. ECSQ at 3.07\bpw and the rotated 3/6 mix are equal within error
-($-$0.1$\pm$0.4) with 0.69 fewer bits per weight. \todo{1.5B full-set task numbers (run in progress)}
+($-$0.1$\pm$0.4) with 0.69 fewer bits per weight. On Qwen2.5-1.5B (full sets except HellaSwag, a fixed random 3000 of
+10042 documents): BF16 64.7; NVFP4 RTN $-$2.3$\pm$0.4; NVFP4 MR-GPTQ $-$0.2$\pm$0.3; INT3 g64 $-$2.3$\pm$0.4; rotated 3/6 mix
+$-$1.2$\pm$0.4; ECSQ at 3.07\bpw $-$0.2$\pm$0.4, i.e.\ +1.0$\pm$0.4 over the 3/6 mix at equal perplexity. Coding the LM
+head with ECSQ costs a further 0.2--0.3 points on both models. Tasks were scored for one seed, and gaps of about one point
+between formats of similar perplexity did not reproduce across models, so we claim only that ECSQ is at least as accurate
+as the fixed-rate formats at equal perplexity.
 
 \subsection{Hardware arithmetic}
 We simulate int8 activations at every linear input (after the online rotation, power-of-two scales) and an int8 KV cache
