@@ -194,7 +194,7 @@ weight-format comparison. In the generated core, per-token dynamic scales reach 
 Llama-3.1-8B, N6, central corner, binary ROM, 150 tok/s, int8 KV in LPDDR at 4K, 8-bit embedding/LM head, at matched
 3/6-mix quality: 3/6 mix 665\,mm$^2$, INT3 g64+Had+GPTQ 604\,mm$^2$, ECSQ 536\,mm$^2$. At matched INT3+Had quality ECSQ saves
 0.4\bpw on the block linears, 9\% of area. Unit cost without NRE \$190; with mask NRE \$310 and assumed engineering NRE
-\$610 at 100k units (\$232 at 1M). \todo{1B at 28nm row; power with stated assumptions}
+\$610 at 100k units (\$232 at 1M). A Llama-3.2-1B at 28nm (central, binary) is 435\,mm$^2$ on one die: \$56 without NRE, \$151 with mask and assumed engineering NRE at 100k units. Modelled power at 150 tok/s with assumed constants is about 5.3\,W for the 8B chip (0.036\,J/token, dominated by leakage and LPDDR KV traffic) and 3.4\,W for the 1B chip at 28nm; no power has been measured.
 
 \section{Limitations}
 No silicon and no standard-cell place-and-route; lane counts are untimed generic-gate synthesis. ROM area at FinFET nodes
