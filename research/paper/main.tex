@@ -3,14 +3,16 @@
 % (research/review/REVIEW.md). \todo{} marks results still being produced.
 \documentclass[10pt]{article}
 \usepackage[margin=1in]{geometry}
-\usepackage{amsmath,amssymb,booktabs,graphicx,hyperref,xcolor,siunitx}
+\usepackage{amsmath,amssymb,booktabs,graphicx,hyperref,xcolor,siunitx,tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 \newcommand{\bpw}{\,b/w}
+\newcommand{\codeurl}{https://github.com/REPLACE-BEFORE-POSTING/opentalas} % the one line to set once the repository is public
 
 \title{Entropy-Coded Weight Streams for Hardwired-Weight LLM Chips:\\
 An Open Compiler, a Measured Rate Saving, and a ROM-Cell Limit}
-\author{Dilnawaz Hossain Asrafi\thanks{\todo{affiliation / contact}}}
-\date{\todo{date}}
+\author{Dilnawaz Hossain Asrafi\\ Independent researcher\\ \texttt{dilnawazhossain@gmail.com}}
+\date{December 2026}
 
 \begin{document}
 \maketitle
@@ -70,9 +72,9 @@ and trellis quantizers (AQLM~\cite{aqlm}, QTIP~\cite{qtip}) reach about 2 bits/w
 Microscaling FP4 formats with rotation and GPTQ are studied in~\cite{mrgptq}.
 \paragraph{Entropy coding of weights.} Deep Compression~\cite{deepcompression} Huffman-coded pruned, quantized weights;
 entropy-constrained scalar quantization with Hessian-weighted distortion was proposed by Choi et al.~\cite{choi2017};
-DeepCABAC~\cite{deepcabac} uses arithmetic coding. Hardware Huffman decoders for LLM weights include
-Huff-LLM~\cite{huffllm}, EntroLLM~\cite{entrollm} and Ecco~\cite{ecco}, all for memory-bandwidth reduction on
-programmable accelerators.
+DeepCABAC~\cite{deepcabac} uses arithmetic coding. Entropy coding of LLM weights to cut memory traffic and footprint
+is studied in Huff-LLM~\cite{huffllm}, EntroLLM~\cite{entrollm} (edge devices) and Ecco~\cite{ecco} (entropy-aware cache
+compression); all target programmable hardware that fetches weights from memory.
 \paragraph{ROM-based inference.} BitROM~\cite{bitrom} and TOM~\cite{tom} build ternary ROM accelerators; Ankhdjet~\cite{ankhdjet}
 is an open ternary compute-in-ROM compiler on SKY130. Taalas HC1 is a commercial hardwired-model chip. Multi-bit
 mask-ROM cells are old~\cite{us5406511}.
@@ -97,9 +99,44 @@ $<$0.01\bpw). Side information counted: code tables (8+4 bits/symbol), 8 bits/ro
 Weights are stored as bit streams in binary (or one-hot multi-bit) via-programmed mask ROM and read row-parallel into
 lanes. A lane holds $W$ Huffman decoders and $W$ int6$\times$int8 multipliers feeding an adder tree. At 150 tokens/s an 8B
 model needs about 1,100 weights per cycle at 1\,GHz: 88 lanes of width 16, about \SI{0.3}{mm^2} at N6. The KV cache
-(int8) lives in LPDDR5X: 40\,GB/s at 4K context. \todo{figure: floorplan + lane}
-\paragraph{Area model.} Area $\approx$ ROM bits $\times$ area/bit + periphery (throughput-dependent readout) + lanes +
-PHY/IO + KV. ROM cell area is the dominant uncertainty; we report a central corner and optimistic/pessimistic
+(int8) lives in LPDDR5X: 40\,GB/s at 4K context (Fig.~\ref{fig:arch}).
+\begin{figure}[t]
+\centering\small
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[font=\scriptsize, >=Stealth,
+  blk/.style={draw, rounded corners=1pt, align=center, inner sep=3pt},
+  rom/.style={blk, fill=gray!15}, lg/.style={blk, fill=blue!8}, ext/.style={blk, dashed}]
+% (a) chip
+\node[rom, minimum width=4.6cm, minimum height=2.1cm] (rom) {Via-programmed mask ROM\\ 27.8\,Gbit (block linears 2.78\bpw,\\ embedding/LM head 8\bpw)\\[2pt] \textbf{476\,mm$^2$ (89\%)}};
+\node[lg, below=0.7cm of rom, minimum width=4.6cm] (lanes) {88 lanes $\times$ 16 weights/clock\\ + attention MACs: \textbf{0.30\,mm$^2$}};
+\node[lg, below=0.3cm of lanes.south west, anchor=north west, text width=1.85cm] (act) {activations,\\ Hadamard};
+\node[lg, below=0.3cm of lanes.south east, anchor=north east, text width=1.85cm] (vec) {vector unit,\\ control};
+\node[lg, below=0.3cm of act.south west, anchor=north west, minimum width=4.6cm] (phy) {LPDDR5X PHY 8, IO 4, misc 48\,mm$^2$};
+\draw[->, thick] (rom) -- node[right, align=left] {3.5\,Tbit/s, fixed order} (lanes);
+\draw[<->] (act.north) -- (act.north|-lanes.south);
+\draw[<->] (vec.north) -- (vec.north|-lanes.south);
+\node[draw, densely dotted, inner sep=4pt, fit=(rom)(lanes)(act)(vec)(phy), label={[anchor=south west]north west:(a) 8B chip, N6, central corner: 536\,mm$^2$, 5.3\,W}] (chip) {};
+\node[ext, below=0.4cm of chip] (dram) {off-chip LPDDR5X: int8 KV cache, 40\,GB/s at 4K context};
+\draw[<->] (phy) -- (dram);
+% (b) lane
+\begin{scope}[xshift=9.2cm, yshift=0.3cm]
+\node[rom, minimum width=3.6cm] (rr) {ROM row buffer (16 bitstreams)};
+\node[lg, below=0.35cm of rr, minimum width=3.6cm] (dec) {16 canonical Huffman decoders\\ ($l_{\max}$=12, 1 symbol/clock each)};
+\node[lg, below=0.35cm of dec, minimum width=3.6cm] (mul) {16 multipliers $q\times x$\\ $q\in[-31,31]$, $x$ int8};
+\node[lg, below=0.35cm of mul, minimum width=3.6cm] (tree) {adder tree + accumulator};
+\node[lg, below=0.35cm of tree, minimum width=3.6cm] (sc) {$\times\,\Delta_i$ (E4M3), once per row};
+\node[ext, below=0.5cm of sc] (x) {16 int8 activations (broadcast to all lanes)};
+\draw[->] (rr) -- (dec); \draw[->] (dec) -- node[right]{codes $q$} (mul); \draw[->] (mul) -- (tree); \draw[->] (tree) -- (sc);
+\draw[->] (x.east) -- ++(0.35,0) |- (mul.east);
+\node[draw, densely dotted, inner sep=4pt, fit=(rr)(dec)(mul)(tree)(sc)(x), label={[anchor=south west]north west:(b) one ECSQ lane, about 114k transistors}] {};
+\end{scope}
+\end{tikzpicture}}
+\caption{Stream-ROM architecture (block diagram, not to scale). (a) Modelled area of the consumer 8B chip (Llama~3.1~8B,
+150 tokens/s, central ROM corner, binary cells); ``misc'' is an assumed 10\% for clock, power grid, control and test.
+(b) A lane computes one output row: each Huffman decoder reads its own bitstream, so the lane needs no random access.
+The per-row step $\Delta_i$ is applied at requantization, outside the lane.}\label{fig:arch}
+\end{figure}
+\paragraph{Area model.} Area is ROM bits $\times$ area per bit, plus periphery (including a throughput-dependent readout
+term), lanes, PHY/IO and KV. ROM cell area is the dominant uncertainty; we report a central corner and optimistic/pessimistic
 sensitivities (8.5$\times$ span at N6).
 \paragraph{Consistency with HC1.} Configured like HC1 (3.6\bpw, 17k tok/s, KV in SRAM, one die), the central corner gives
 617--1,034\,mm$^2$ over context 1K--8K and KV 8/16 bit, and 800\,mm$^2$/55.7B transistors at 4K fp16 KV, vs
@@ -215,8 +252,8 @@ decoder. With rotation and GPTQ on the same grid, per-tensor Huffman-coded scala
 bits against the best fixed-rate scalar formats at equal quality, robustly across models and seeds, and lets the
 embedding/LM head shrink to about 3 bits, giving about 3.2 bits per parameter all-in at the quality of a rotated
 3/6-bit mix. Fixed-rate vector codebooks recover most of the gain on some models, so the case for entropy coding rests on
-robustness and a codebook-free decoder rather than on rate alone. We release \todo{decide what is released} the
-compiler, models of area and cost, and SKY130 cell layouts. Next steps are 8B evaluation, trellis-codebook baselines,
+robustness and a codebook-free decoder rather than on rate alone. The compiler, the quantization experiments, the area/cost/power models and the SKY130 cell layouts are released under the
+Apache-2.0 license at \url{\codeurl}. Next steps are 8B evaluation, trellis-codebook baselines,
 standard-cell implementation of the lane, and a test chip.
 
 \bibliographystyle{plain}

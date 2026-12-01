@@ -1,33 +1,100 @@
-% Every entry must be checked against the real paper before posting (authors, venue, year).
-% arXiv IDs marked "verified" were confirmed to exist during the review; others are from memory.
+% Checked 2026-12-01 against the arXiv abstract pages, Google Patents and CNX Software (titles, full author lists,
+% years). A venue is given only where the arXiv page states it; everything else is cited as an arXiv preprint.
 
-@misc{taalas_cnx, title={Taalas {HC1} hardwired {Llama} 3.1 {8B} {AI} accelerator delivers up to 17,000 tokens/s},
+@misc{taalas_cnx,
+  title={Taalas {HC1} hardwired {Llama-3.1} {8B} {AI} accelerator delivers up to 17,000 tokens/s},
   howpublished={CNX Software, \url{https://www.cnx-software.com/2026/02/22/taalas-hc1-hardwired-llama-3-1-8b-ai-accelerator-delivers-up-to-17000-tokens-s/}},
   year={2026}}
-@article{gptq, title={{GPTQ}: Accurate Post-Training Quantization for Generative Pre-trained Transformers},
-  author={Frantar, Elias and Ashkboos, Saleh and Hoefler, Torsten and Alistarh, Dan}, journal={arXiv:2210.17323}, year={2022}}
-@article{quarot, title={{QuaRot}: Outlier-Free 4-Bit Inference in Rotated {LLMs}},
-  author={Ashkboos, Saleh and others}, journal={arXiv:2404.00456}, year={2024}}
-@article{spinquant, title={{SpinQuant}: {LLM} Quantization with Learned Rotations},
-  author={Liu, Zechun and others}, journal={arXiv:2405.16406}, year={2024}}
-@article{quipsharp, title={{QuIP\#}: Even Better {LLM} Quantization with Hadamard Incoherence and Lattice Codebooks},
-  author={Tseng, Albert and Chee, Jerry and Sun, Qingyao and Kuleshov, Volodymyr and De Sa, Christopher}, journal={arXiv:2402.04396}, year={2024}}
-@article{qtip, title={{QTIP}: Quantization with Trellises and Incoherence Processing},
-  author={Tseng, Albert and Sun, Qingyao and Hou, David and De Sa, Christopher}, journal={arXiv:2406.11235}, year={2024}}
-@article{aqlm, title={Extreme Compression of Large Language Models via Additive Quantization},
-  author={Egiazarian, Vage and others}, journal={arXiv:2401.06118}, year={2024}}
-@article{mrgptq, title={Bridging the Gap Between Promise and Performance for Microscaling {FP4} Quantization},
-  author={TODO}, journal={arXiv:2509.23202 (verified)}, year={2025}}
-@article{deepcompression, title={Deep Compression: Compressing Deep Neural Networks with Pruning, Trained Quantization and Huffman Coding},
-  author={Han, Song and Mao, Huizi and Dally, William J.}, journal={arXiv:1510.00149}, year={2015}}
-@article{choi2017, title={Towards the Limit of Network Quantization},
-  author={Choi, Yoojin and El-Khamy, Mostafa and Lee, Jungwon}, journal={arXiv:1612.01543 (verified), ICLR 2017}, year={2017}}
-@article{deepcabac, title={{DeepCABAC}: A Universal Compression Algorithm for Deep Neural Networks},
-  author={Wiedemann, Simon and others}, journal={arXiv:1907.11900 (CHECK ID)}, year={2019}}
-@article{huffllm, title={{Huff-LLM}}, author={TODO}, journal={arXiv:2502.00922 (verified)}, year={2025}}
-@article{entrollm, title={{EntroLLM}}, author={TODO}, journal={arXiv:2505.02380 (verified)}, year={2025}}
-@article{ecco, title={Ecco}, author={TODO}, journal={arXiv:2505.06901 (verified), ISCA 2025}, year={2025}}
-@article{bitrom, title={{BitROM}}, author={TODO}, journal={arXiv:2509.08542 (verified)}, year={2025}}
-@article{tom, title={{TOM}: ternary ROM accelerator}, author={TODO}, journal={arXiv:2602.20662 (verified)}, year={2026}}
-@article{ankhdjet, title={Ankhdjet}, author={TODO}, journal={arXiv:2608.26206 (verified)}, year={2026}}
-@misc{us5406511, title={Mask {ROM} for storing plural-bit data}, howpublished={US Patent 5,406,511}, note={CHECK title/assignee}}
+
+@inproceedings{gptq,
+  title={{GPTQ}: Accurate Post-Training Quantization for Generative Pre-trained Transformers},
+  author={Frantar, Elias and Ashkboos, Saleh and Hoefler, Torsten and Alistarh, Dan},
+  booktitle={International Conference on Learning Representations (ICLR)}, year={2023}, note={arXiv:2210.17323}}
+
+@misc{quarot,
+  title={{QuaRot}: Outlier-Free 4-Bit Inference in Rotated {LLMs}},
+  author={Ashkboos, Saleh and Mohtashami, Amirkeivan and Croci, Maximilian L. and Li, Bo and Cameron, Pashmina and
+          Jaggi, Martin and Alistarh, Dan and Hoefler, Torsten and Hensman, James},
+  howpublished={arXiv:2404.00456}, year={2024}}
+
+@inproceedings{spinquant,
+  title={{SpinQuant}: {LLM} Quantization with Learned Rotations},
+  author={Liu, Zechun and Zhao, Changsheng and Fedorov, Igor and Soran, Bilge and Choudhary, Dhruv and
+          Krishnamoorthi, Raghuraman and Chandra, Vikas and Tian, Yuandong and Blankevoort, Tijmen},
+  booktitle={International Conference on Learning Representations (ICLR)}, year={2025}, note={arXiv:2405.16406}}
+
+@inproceedings{quipsharp,
+  title={{QuIP\#}: Even Better {LLM} Quantization with {Hadamard} Incoherence and Lattice Codebooks},
+  author={Tseng, Albert and Chee, Jerry and Sun, Qingyao and Kuleshov, Volodymyr and De Sa, Christopher},
+  booktitle={International Conference on Machine Learning (ICML)}, year={2024}, note={arXiv:2402.04396}}
+
+@inproceedings{qtip,
+  title={{QTIP}: Quantization with Trellises and Incoherence Processing},
+  author={Tseng, Albert and Sun, Qingyao and Hou, David and De Sa, Christopher},
+  booktitle={Advances in Neural Information Processing Systems (NeurIPS)}, year={2024}, note={arXiv:2406.11235}}
+
+@inproceedings{aqlm,
+  title={Extreme Compression of Large Language Models via Additive Quantization},
+  author={Egiazarian, Vage and Panferov, Andrei and Kuznedelev, Denis and Frantar, Elias and Babenko, Artem and
+          Alistarh, Dan},
+  booktitle={International Conference on Machine Learning (ICML)}, year={2024}, note={arXiv:2401.06118}}
+
+@misc{mrgptq,
+  title={Bridging the Gap Between Promise and Performance for Microscaling {FP4} Quantization},
+  author={Egiazarian, Vage and Castro, Roberto L. and Kuznedelev, Denis and Panferov, Andrei and Kurtic, Eldar and
+          Pandit, Shubhra and Marques, Alexandre and Kurtz, Mark and Ashkboos, Saleh and Hoefler, Torsten and
+          Alistarh, Dan},
+  howpublished={arXiv:2509.23202}, year={2025}}
+
+@inproceedings{deepcompression,
+  title={Deep Compression: Compressing Deep Neural Networks with Pruning, Trained Quantization and {Huffman} Coding},
+  author={Han, Song and Mao, Huizi and Dally, William J.},
+  booktitle={International Conference on Learning Representations (ICLR)}, year={2016}, note={arXiv:1510.00149}}
+
+@inproceedings{choi2017,
+  title={Towards the Limit of Network Quantization},
+  author={Choi, Yoojin and El-Khamy, Mostafa and Lee, Jungwon},
+  booktitle={International Conference on Learning Representations (ICLR)}, year={2017}, note={arXiv:1612.01543}}
+
+@misc{deepcabac,
+  title={{DeepCABAC}: A Universal Compression Algorithm for Deep Neural Networks},
+  author={Wiedemann, Simon and Kirchoffer, Heiner and Matlage, Stefan and Haase, Paul and Marban, Arturo and
+          Marinc, Talmaj and Neumann, David and Nguyen, Tung and Osman, Ahmed and Marpe, Detlev and Schwarz, Heiko and
+          Wiegand, Thomas and Samek, Wojciech},
+  howpublished={arXiv:1907.11900}, year={2019}}
+
+@misc{huffllm,
+  title={{Huff-LLM}: End-to-End Lossless Compression for Efficient {LLM} Inference},
+  author={Yubeaton, Patrick and Mahmoud, Tareq and Naga, Shehab and Taheri, Pooria and Xia, Tianhua and George, Arun and
+          Khalil, Yasmein and Zhang, Sai Qian and Joshi, Siddharth and Hegde, Chinmay and Garg, Siddharth},
+  howpublished={arXiv:2502.00922}, year={2025}}
+
+@misc{entrollm,
+  title={{EntroLLM}: Entropy Encoded Weight Compression for Efficient Large Language Model Inference on Edge Devices},
+  author={Sanyal, Arnab and Datta, Gourav and Mukherjee, Prithwish and Chinchali, Sandeep P. and Orshansky, Michael},
+  howpublished={arXiv:2505.02380}, year={2025}}
+
+@inproceedings{ecco,
+  title={Ecco: Improving Memory Bandwidth and Capacity for {LLMs} via Entropy-aware Cache Compression},
+  author={Cheng, Feng and Guo, Cong and Wei, Chiyue and Zhang, Junyao and Zhou, Changchun and Hanson, Edward and
+          Zhang, Jiaqi and Liu, Xiaoxiao and Li, Hai and Chen, Yiran},
+  booktitle={International Symposium on Computer Architecture (ISCA)}, year={2025}, note={arXiv:2505.06901}}
+
+@inproceedings{bitrom,
+  title={{BitROM}: Weight Reload-Free {CiROM} Architecture Towards Billion-Parameter 1.58-bit {LLM} Inference},
+  author={Zhang, Wenlun and Li, Xinyu and Ando, Shimpei and Yoshioka, Kentaro},
+  booktitle={Asia and South Pacific Design Automation Conference (ASP-DAC)}, year={2026}, note={arXiv:2509.08542}}
+
+@misc{tom,
+  title={{TOM}: A Ternary Read-only Memory Accelerator for {LLM}-powered Edge Intelligence},
+  author={Guan, Hongyi and Zhang, Yijia and Wang, Wenqiang and Gao, Yizhao and Cao, Shijie and Zhang, Chen and
+          Xu, Ningyi},
+  howpublished={arXiv:2602.20662}, year={2026}}
+
+@misc{ankhdjet,
+  title={Ankhdjet: An Open-Source Compiler for Mask-Programmed Ternary Compute-in-{ROM} on an Open {PDK}},
+  author={Pai, Mohnish}, howpublished={arXiv:2608.26206}, year={2026}}
+
+@misc{us5406511,
+  title={Mask {ROM} for storing plural-bit data},
+  author={Nogami, Kazutaka}, howpublished={US Patent 5,406,511 (Toshiba Corp.)}, year={1995}}
