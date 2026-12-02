@@ -1,5 +1,5 @@
 """Stream-ROM compute lanes: Verilog generators, bit-exact Python reference models, CXXRTL simulation
-and Yosys synthesis (same transistor-per-cell table as opentalas/synth.py).
+and Yosys synthesis (same transistor-per-cell table as etchwise/synth.py).
 
 A *lane* computes one output row's dot product: every clock it receives W weights (streamed out of ROM
 in a fixed order) and the W matching int8 activations (broadcast to all lanes from an activation buffer),

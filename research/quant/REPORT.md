@@ -88,7 +88,7 @@ vary by ≤ 0.02 bpw.
 * Randomized Hadamard: R = diag(+-1) blockdiag(H_b), H_b Sylvester of size b = largest power of 2 dividing the input dim
   (Qwen: 128 for 896, 256 for 4864; SmolLM2: 64 for 960, 512 for 2560). One R per layer input (q/k/v share, gate/up
   share; o and down own) -> 4 small FWHTs per layer on activations. No storage cost.
-* Bits (block linears): NVFP4 4.5, MXFP4 4.25, INT4 g128 4.125 (opentalas/formats.py); INT-b affine = b + (16+b)/group
+* Bits (block linears): NVFP4 4.5, MXFP4 4.25, INT4 g128 4.125 (etchwise/formats.py); INT-b affine = b + (16+b)/group
   (fp16 scale + b-bit zero, MSE clip search); ECSQ = actual canonical-Huffman bitstream (max len 12) + 8 bits/row step
   (E4M3 relative to fp32 tensor scale) + code-length table (8 + 4 bits/symbol); VQ2 = b bits/pair + 8 bits/row +
   fp16 codebook. "Entropy" rows replace the Huffman payload by the per-tensor Shannon entropy.
@@ -197,7 +197,7 @@ Small models (an 8 B may quantize better or worse; Llama-3.1-8B quantizes worse 
 (C4 shows ~0.2 bpw bias for the NVFP4 match); fake quant (bf16 activations); non-sequential GPTQ; Taalas scheme is an
 approximation that uses GPTQ and no rotation (the proxy is weaker than INT3 g64 + Had + GPTQ); NVFP4/MXFP4 use RTN; single seed (differences < ~0.1 ppl are noise); bits are ROM
 bits, not area: variable-rate streams need parallel decoders, buffering and synchronization, and the argument applies to
-a ROM-storage architecture (not to the logic-constant RTL in `opentalas/rtl.py`). See `research/hw/REPORT.md` for the
+a ROM-storage architecture (not to the logic-constant RTL in `etchwise/rtl.py`). See `research/hw/REPORT.md` for the
 hardware side.
 
 ## Conclusion
@@ -208,7 +208,7 @@ vs 3.30). Against our unrotated GPTQ proxy of Taalas' 3/6-bit mix the saving is 
 with round-to-nearest ~30 % (3.17 vs 4.5 bpw), but roughly two thirds of the gain over the 3/6 proxy is rotation + GPTQ, which
 a fixed-rate INT3 g64 format with the same Hadamard + GPTQ gets without variable-length codes, and INT4 per-row + Had + GPTQ
 (4.02 bpw) already beats NVFP4 RTN. Variable-length coding adds ~0.4 bpw on top and opens the 2.3-2.8 bpw range.
-Recommended OpenTalas weight format: per-input randomized block Hadamard (applied to activations online), uniform grid with
+Recommended Etchwise weight format: per-input randomized block Hadamard (applied to activations online), uniform grid with
 an 8-bit per-row step, GPTQ (calibrated on broad data), per-tensor canonical Huffman with max code length 10-12 and an
 alphabet of <= 64 symbols; operating point alpha ~0.55-0.67 (2.7-3.0 bpw). Fixed-rate INT3 g64 + Hadamard + GPTQ is the
 fallback if the variable-rate decoder turns out too costly. An 8B at "2.78 bpw" means the block linears; with an 8-bit

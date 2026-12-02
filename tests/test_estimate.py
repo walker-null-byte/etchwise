@@ -1,8 +1,8 @@
 from pathlib import Path
 import pytest
-from opentalas.frontend import load_hf_config
-from opentalas.estimate import param_breakdown, estimate
-from opentalas.chiplet import partition
+from etchwise.frontend import load_hf_config
+from etchwise.estimate import param_breakdown, estimate
+from etchwise.chiplet import partition
 
 CFG = Path(__file__).resolve().parent.parent / "examples" / "configs"
 

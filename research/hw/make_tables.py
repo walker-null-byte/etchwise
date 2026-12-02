@@ -6,13 +6,13 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from opentalas.frontend import load_hf_config
-from opentalas.estimate import estimate
-from opentalas.arch import rom
-from opentalas.arch import lanes as L
-from opentalas.arch.stream_rom import (StreamROMConfig, stream_rom, LANE_TR, taalas_corner_check, taalas_range,
+from etchwise.frontend import load_hf_config
+from etchwise.estimate import estimate
+from etchwise.arch import rom
+from etchwise.arch import lanes as L
+from etchwise.arch.stream_rom import (StreamROMConfig, stream_rom, LANE_TR, taalas_corner_check, taalas_range,
                                        volume_sweep, HC1)
-from opentalas.nodes import NODES, grid_unit_um2
+from etchwise.nodes import NODES, grid_unit_um2
 
 HERE = Path(__file__).resolve().parent
 CFG = HERE.parent.parent / "examples" / "configs"

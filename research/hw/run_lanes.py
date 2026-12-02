@@ -3,14 +3,14 @@
     .venv/bin/python research/hw/run_lanes.py [--jobs 8]
 
 Every number here is MEASURED (Yosys generic-gate synthesis + ABC, transistors from the cell table in
-opentalas/synth.py, extended for enable/reset flip-flops in opentalas/arch/lanes.py). No timing/P&R.
+etchwise/synth.py, extended for enable/reset flip-flops in etchwise/arch/lanes.py). No timing/P&R.
 """
 from __future__ import annotations
 import argparse
 import json
 import time
 from pathlib import Path
-from opentalas.arch import lanes as L
+from etchwise.arch import lanes as L
 
 OUT = Path(__file__).resolve().parent / "lane_synth.json"
 

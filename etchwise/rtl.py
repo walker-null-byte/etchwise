@@ -19,7 +19,7 @@ import numpy as np
 from .golden import layer_widths, sbits
 from .ir import HWModel
 
-TOP = "opentalas_top"
+TOP = "etchwise_top"
 
 
 def csd(n: int):
@@ -158,7 +158,7 @@ def emit_top(hw: HWModel) -> str:
 
 
 def emit_verilog(hw: HWModel) -> str:
-    hdr = (f"// OpenTalas generated design: {hw.name}, format {hw.fmt}, F={hw.F}\n"
+    hdr = (f"// Etchwise generated design: {hw.name}, format {hw.fmt}, F={hw.F}\n"
            f"// Fully unrolled, weights hardwired. Do not edit.\n")
     return hdr + "".join(emit_layer(L, i) for i, L in enumerate(hw.layers)) + emit_top(hw)
 

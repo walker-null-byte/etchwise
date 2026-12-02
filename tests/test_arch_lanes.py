@@ -1,7 +1,7 @@
 """Bit-exact CXXRTL simulation of the stream-ROM lanes against their Python reference models (small sizes)."""
 import numpy as np
 import pytest
-from opentalas.arch import lanes as L
+from etchwise.arch import lanes as L
 
 
 def test_huffman_code_properties():

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from opentalas.ecsq import (RandomizedHadamard, UniformGrid, canonical_codes, code_stats, ecsq_dequant,
+from etchwise.ecsq import (RandomizedHadamard, UniformGrid, canonical_codes, code_stats, ecsq_dequant,
                             ecsq_rtn, entropy_bits, gptq, hadamard_block_size, huffman_code_lengths,
                             kraft_sum, row_steps, sylvester_hadamard)
 

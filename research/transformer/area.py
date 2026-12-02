@@ -10,8 +10,8 @@ import json
 import time
 from pathlib import Path
 
-from opentalas.transformer import rtl, synth
-from opentalas.transformer.compiler import compile_model
+from etchwise.transformer import rtl, synth
+from etchwise.transformer.compiler import compile_model
 
 
 def main(argv=None):

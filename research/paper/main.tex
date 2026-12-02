@@ -1,4 +1,4 @@
-% OpenTalas preprint. Copyright (c) 2026 Dilnawaz Hossain Asrafi.
+% Etchwise preprint. Copyright (c) 2026 Dilnawaz Hossain Asrafi.
 % Numbers come from research/{quant,hw,transformer,circuit}/REPORT.md after the independent review
 % (research/review/REVIEW.md). \todo{} marks results still being produced.
 \documentclass[10pt]{article}
@@ -7,7 +7,7 @@
 \usetikzlibrary{positioning,arrows.meta,fit}
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 \newcommand{\bpw}{\,b/w}
-\newcommand{\codeurl}{https://github.com/walker-null-byte/opentalas} % public repository
+\newcommand{\codeurl}{https://github.com/walker-null-byte/etchwise} % public repository
 
 \title{Entropy-Coded Weight Streams for Hardwired-Weight LLM Chips:\\
 An Open Compiler, a Measured Rate Saving, and a ROM-Cell Limit}
@@ -144,7 +144,7 @@ $\sim$815\,mm$^2$/$\sim$53B. This is a consistency check, not a validation: the 
 together and the logic density at N6 is derived from HC1.
 
 \section{Compiler and verification}\label{sec:compiler}
-\texttt{opentalas} loads llama2.c or HuggingFace Llama checkpoints, quantizes them with ECSQ, emits a microprogram and a
+\texttt{etchwise} loads llama2.c or HuggingFace Llama checkpoints, quantizes them with ECSQ, emits a microprogram and a
 parameterized Verilog core (\texttt{ot\_core}), and checks it against an integer golden model in CXXRTL simulation
 (tokens, all logits, all KV rows, per-op traces). The core supports GQA, arbitrary head and model dimensions (non-power-of-two
 RMSNorm folded into the next matvec), online block-Hadamard rotation, and a vector unit with one or two shared multipliers.

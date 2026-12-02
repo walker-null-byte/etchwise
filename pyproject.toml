@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "opentalas"
+name = "etchwise"
 version = "0.1.0"
 description = "Compile small neural networks into hardwired-weight Verilog and estimate chip cost for LLM-scale models"
 readme = "README.md"
@@ -17,10 +17,10 @@ yosys = ["yowasp-yosys"]
 dev = ["pytest"]
 
 [project.scripts]
-opentalas = "opentalas.cli:main"
+etchwise = "etchwise.cli:main"
 
 [tool.setuptools]
-packages = ["opentalas", "opentalas.arch", "opentalas.transformer"]
+packages = ["etchwise", "etchwise.arch", "etchwise.transformer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

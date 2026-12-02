@@ -1,10 +1,10 @@
 import json
 from pathlib import Path
 import pytest
-from opentalas.frontend import load_hf_config
-from opentalas.arch import rom
-from opentalas.arch.stream_rom import StreamROMConfig, stream_rom, LANE_TR
-from opentalas.nodes import NODES, grid_unit_um2
+from etchwise.frontend import load_hf_config
+from etchwise.arch import rom
+from etchwise.arch.stream_rom import StreamROMConfig, stream_rom, LANE_TR
+from etchwise.nodes import NODES, grid_unit_um2
 
 CFG = Path(__file__).resolve().parent.parent / "examples" / "configs"
 LANE_JSON = Path(__file__).resolve().parent.parent / "research" / "hw" / "lane_synth.json"
@@ -72,7 +72,7 @@ def test_lane_constants_match_measurement():
 
 
 def test_cli_default_unchanged(capsys):
-    from opentalas.cli import main
+    from etchwise.cli import main
     main(["estimate", "--config", str(CFG / "llama-3.2-1b.json"), "--nodes", "N6"])
     out = capsys.readouterr().out
     assert "tr/param" in out and "stream-ROM" not in out
@@ -118,7 +118,7 @@ def test_embed_default_is_8_bits_and_overridable():
 
 
 def test_cli_embed_bpw_default_and_override(capsys):
-    from opentalas.cli import main
+    from etchwise.cli import main
     base = ["estimate", "--config", str(S8), "--nodes", "N6", "--arch", "stream-rom", "--bpw", "2.78", "--tps", "150",
             "--kv", "lpddr", "--kv-bits", "8", "--context", "4096", "--lane", "ecsq", "--max-die", "858"]
     main(base)
@@ -130,7 +130,7 @@ def test_cli_embed_bpw_default_and_override(capsys):
 
 def test_taalas_check_every_corner():
     """Central is consistent with HC1 (815 mm2) under some assumed context/KV; the SKY130 corners are not."""
-    from opentalas.arch.stream_rom import taalas_corner_check, taalas_range, format_taalas_check, HC1
+    from etchwise.arch.stream_rom import taalas_corner_check, taalas_range, format_taalas_check, HC1
     rows = taalas_corner_check(load_hf_config(S8))
     rng = taalas_range(rows)
     assert set(rng) == set(rom.CORNERS)
@@ -170,7 +170,7 @@ def test_cost_split_and_power():
     r2 = stream_rom(spec, "N6", StreamROMConfig(bpw=2.78, tps=150, kv="lpddr", kv_bits=8, ctx=4096, lane="ecsq",
                                                 eng_nre_usd=1e6), max_die=858)
     assert r2["eng_nre_usd"] == 1e6 and r2["unit_usd_all"] < r["unit_usd_all"]
-    from opentalas.arch.stream_rom import volume_sweep
+    from etchwise.arch.stream_rom import volume_sweep
     sw = volume_sweep(r)
     assert [x["volume"] for x in sw] == [10_000, 100_000, 1_000_000]
     assert sw[0]["with_all"] > sw[1]["with_all"] > sw[2]["with_all"] > sw[2]["no_nre"]

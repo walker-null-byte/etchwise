@@ -17,7 +17,7 @@ A8/KV8 and zero-shot tables.
 ## Run
 
 ```bash
-git clone <this repo> && cd OpenTalas
+git clone <this repo> && cd Etchwise
 python3 -m venv .venv && .venv/bin/pip install torch transformers safetensors huggingface_hub pandas pyarrow numpy matplotlib pytest
 export HF_TOKEN=hf_...            # only needed for meta-llama/Llama-3.1-8B (accept the licence on the Hub first)
 research/quant/cloud8b/run_8b.sh  # both models; MODELS="qwen2.5-7b" for the ungated one only

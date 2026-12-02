@@ -7,7 +7,7 @@ float+ECSQ; 'loo' = perplexity with everything integer except that mechanism, sh
 import json
 import sys
 
-from opentalas.transformer.batch import MECHS, KINDS
+from etchwise.transformer.batch import MECHS, KINDS
 
 
 def main():

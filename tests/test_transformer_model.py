@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from opentalas.transformer import golden as G, luts
-from opentalas.transformer.model import FloatModel, load_checkpoint, torch_reference
+from etchwise.transformer import golden as G, luts
+from etchwise.transformer.model import FloatModel, load_checkpoint, torch_reference
 
 MODEL = Path(__file__).resolve().parent.parent / "models" / "stories260K.pt"
 needs_model = pytest.mark.skipif(not MODEL.exists(), reason="models/stories260K.pt not downloaded")
@@ -33,7 +33,7 @@ def test_fwht_matches_hadamard():
     v = rng.integers(-1000, 1000, 192)
     neg = rng.random(192) < 0.5
     out = G.op_fwht(v, neg, 3)
-    from opentalas.ecsq import sylvester_hadamard
+    from etchwise.ecsq import sylvester_hadamard
     H = sylvester_hadamard(64) * 8.0                       # unnormalised +-1 matrix
     sv = np.where(neg, -v, v).reshape(3, 64)
     assert np.array_equal(out.reshape(3, 64), np.rint(sv @ H).astype(np.int64))
@@ -106,8 +106,8 @@ def test_silu_gate_vs_float():
 
 
 def test_requant_matches_float():
-    from opentalas.transformer.program import mv_consts
-    from opentalas.formats import e4m3_encode, e4m3_decode
+    from etchwise.transformer.program import mv_consts
+    from etchwise.formats import e4m3_encode, e4m3_decode
     rng = np.random.default_rng(4)
     C = rng.integers(-31, 32, (6, 64))
     x = rng.integers(-127, 128, 64)

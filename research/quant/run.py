@@ -6,7 +6,7 @@
 Config syntax: ``method[:k=v,k=v...]``. Methods (all keep embeddings / tied LM head at 8-bit per-row RTN,
 except ``bf16`` which keeps everything in bf16):
   bf16 | emb8                     reference (emb8 = bf16 blocks, 8-bit embedding)
-  nvfp4 | mxfp4 | int4g128        RTN with opentalas.formats
+  nvfp4 | mxfp4 | int4g128        RTN with etchwise.formats
   affine:bits=3,group=64,gptq=1,had=0     asymmetric b-bit grid, fp16 scale + b-bit zero per group
                                   (group=0 -> one group per row), MSE clipping search
   mix36:gptq=1,group=64,had=0    3-bit g64 with the most sensitive matrices (15-20 % of weights) at 6-bit
@@ -34,11 +34,11 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C  # noqa: E402
-from opentalas import formats  # noqa: E402
-from opentalas.ecsq import (AffineGrid, RandomizedHadamard, UniformGrid, VQ2Grid, affine_params,  # noqa: E402
+from etchwise import formats  # noqa: E402
+from etchwise.ecsq import (AffineGrid, RandomizedHadamard, UniformGrid, VQ2Grid, affine_params,  # noqa: E402
                             affine_quant, code_stats, entropy_bits, gptq, hessian_weighted_error,
                             huffman_code_lengths, kmeans2d, row_steps)
-from opentalas.formats import E4M3_MAX, e4m3_round  # noqa: E402
+from etchwise.formats import E4M3_MAX, e4m3_round  # noqa: E402
 
 HGIDS = {"attn_in": 0, "o_in": 1, "mlp_in": 2, "down_in": 3}
 
@@ -278,7 +278,7 @@ def quant_embedding(model):
 
 
 def stats_from_counts(counts, qmin: int, rows: int, max_len: int = 12) -> dict:
-    """Same bit budget as opentalas.ecsq.code_stats, from a symbol histogram (for tensors too big to hold the codes)."""
+    """Same bit budget as etchwise.ecsq.code_stats, from a symbol histogram (for tensors too big to hold the codes)."""
     counts = np.asarray(counts, dtype=np.int64)
     nz = np.flatnonzero(counts)
     lo, hi = nz.min(), nz.max()

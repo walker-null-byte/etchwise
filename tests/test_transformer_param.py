@@ -6,11 +6,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from opentalas.transformer import golden as G, rtl, sim
-from opentalas.transformer.compiler import compile_from
-from opentalas.transformer.golden import GoldenCore
-from opentalas.transformer.model import Config, FloatModel, random_weights
-from opentalas.transformer.program import Layout
+from etchwise.transformer import golden as G, rtl, sim
+from etchwise.transformer.compiler import compile_from
+from etchwise.transformer.golden import GoldenCore
+from etchwise.transformer.model import Config, FloatModel, random_weights
+from etchwise.transformer.program import Layout
 
 BUILD = Path(__file__).resolve().parent.parent / "build"
 
@@ -80,7 +80,7 @@ def test_fwht_blocks_and_zero_fill():
     out = G.op_fwht(v, neg, 4, nvalid=40, rot=16)
     sv = np.where(neg, -v, v)
     sv[40:] = 0
-    from opentalas.ecsq import sylvester_hadamard
+    from etchwise.ecsq import sylvester_hadamard
     H = sylvester_hadamard(16) * 4.0
     assert np.array_equal(out.reshape(4, 16), np.rint(sv.reshape(4, 16) @ H).astype(np.int64))
 

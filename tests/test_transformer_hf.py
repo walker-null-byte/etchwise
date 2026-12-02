@@ -9,7 +9,7 @@ torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 st_torch = pytest.importorskip("safetensors.torch")
 
-from opentalas.transformer.model import FloatModel, load_hf_llama
+from etchwise.transformer.model import FloatModel, load_hf_llama
 
 
 def test_hf_loader_matches_transformers(tmp_path):

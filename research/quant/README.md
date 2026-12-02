@@ -8,7 +8,7 @@ against NVFP4 / MXFP4 / INT4 and an approximation of Taalas' 3/6-bit scheme. See
 
 | file | what |
 |---|---|
-| `../../opentalas/ecsq.py` | quantizer library: Hadamard, ECSQ grid, length-limited canonical Huffman, GPTQ, affine grids, 2-D VQ |
+| `../../etchwise/ecsq.py` | quantizer library: Hadamard, ECSQ grid, length-limited canonical Huffman, GPTQ, affine grids, 2-D VQ |
 | `../../tests/test_ecsq.py` | fast CPU tests for the library |
 | `common.py` | data (WikiText-2 parquet via `huggingface_hub`), model loading, Hessian collection, perplexity |
 | `run.py` | applies one or more quantization configs to the block linears and evaluates perplexity |

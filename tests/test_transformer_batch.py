@@ -3,11 +3,11 @@ dynamic-scale arithmetic (per-token QUANT / SILU shifts) on random configs, incl
 import numpy as np
 import pytest
 
-from opentalas.transformer import golden as G
-from opentalas.transformer.batch import BatchCore, MECHS, KINDS
-from opentalas.transformer.compiler import compile_from
-from opentalas.transformer.golden import GoldenCore
-from opentalas.transformer.model import Config, FloatModel, random_weights
+from etchwise.transformer import golden as G
+from etchwise.transformer.batch import BatchCore, MECHS, KINDS
+from etchwise.transformer.compiler import compile_from
+from etchwise.transformer.golden import GoldenCore
+from etchwise.transformer.model import Config, FloatModel, random_weights
 
 DYN = dict(dyn=tuple(KINDS), gdyn=True, wide_h3=True)
 DYN12 = dict(DYN, pbits=12)
@@ -58,7 +58,7 @@ def test_quant_shift_definition():
 
 
 def test_silu_dynamic_shift_bounds():
-    from opentalas.transformer import luts
+    from etchwise.transformer import luts
     rng = np.random.default_rng(1)
     lut = luts.silu_table()
     for _ in range(100):

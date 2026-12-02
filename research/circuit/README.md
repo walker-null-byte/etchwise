@@ -1,6 +1,6 @@
 # research/circuit: SKY130 via-programmed ROM cells (one-hot "via-select" vs binary NOR)
 
-Circuit-level check of the one-hot ROM cell assumed in `opentalas/arch/rom.py`: layout (KLayout generator,
+Circuit-level check of the one-hot ROM cell assumed in `etchwise/arch/rom.py`: layout (KLayout generator,
 DRC with the KLayout sky130A_mr deck and Magic's full sky130A deck), Magic parasitic extraction, and ngspice
 transient simulation of whole columns with the SKY130 device models (tt/ss/ff x -40/27/125 C).
 

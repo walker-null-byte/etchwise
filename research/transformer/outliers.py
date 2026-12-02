@@ -14,8 +14,8 @@ from collections import Counter
 
 import numpy as np
 
-from opentalas.transformer.compiler import load_data
-from opentalas.transformer.model import FloatModel
+from etchwise.transformer.compiler import load_data
+from etchwise.transformer.model import FloatModel
 from research.transformer.attrib import load_weights
 
 

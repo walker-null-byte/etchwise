@@ -17,7 +17,7 @@ Fields
   cpp_nm / mp_nm  contacted poly pitch and minimum (M1/Mx) metal pitch, nm (rough public values;
             N7/N6 57/40, N5/N4 51/28, 16/12nm 90/64, 28nm 117/90, 40nm 162/120, 65nm 250/180,
             130nm = SKY130 tracks 460/340). One "grid unit" GU = cpp*mp; memory cells scale with it:
-            6T SRAM bitcell / GU is 11-15 at every node in this table (see opentalas/arch/rom.py).
+            6T SRAM bitcell / GU is 11-15 at every node in this table (see etchwise/arch/rom.py).
   eng_nre_usd  ENGINEERING NRE (design + verification + licensed IP + bring-up/test development, excluding masks)
             for ONE die design at that node. ASSUMPTION, not a quote: sized for a simple, regular streaming chip
             (hardwired ROM + lane array + LPDDR/host IP), far below full-SoC figures (commonly quoted analyst

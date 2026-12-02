@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
-from opentalas.ir import MLP, Layer
-from opentalas.golden import build_hw, forward, logits_real
-from opentalas.cli import compile_model
-from opentalas.sim import run_sim
+from etchwise.ir import MLP, Layer
+from etchwise.golden import build_hw, forward, logits_real
+from etchwise.cli import compile_model
+from etchwise.sim import run_sim
 
 
 def rand_mlp(seed, dims):
@@ -18,7 +18,7 @@ def test_golden_close_to_float(fmt):
     m = rand_mlp(0, [48, 40, 24, 10])
     X = np.random.default_rng(1).normal(size=(400, 48))
     hw = build_hw(m, fmt, X)
-    from opentalas.formats import quantize
+    from etchwise.formats import quantize
     ref = m.forward(X)
     deq = m.forward(X, [quantize(L.W, fmt).dequantize() for L in m.layers])
     got = logits_real(hw, forward(hw, X))

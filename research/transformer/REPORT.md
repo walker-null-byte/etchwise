@@ -1,8 +1,8 @@
-# OpenTalas transformer flow: stories260K to ot_core RTL
+# Etchwise transformer flow: stories260K to ot_core RTL
 
 Karpathy stories260K (Llama: RMSNorm, RoPE, GQA 8/4, SwiGLU, dim 64, 5 layers, head_dim 8, hidden 172, vocab 512,
-tied embeddings in the checkpoint). Code: `opentalas/transformer/`. Reproduce:
-`opentalas transformer --model models/stories260K.pt --out build/stories260k` (about 21 min: compile 2, quality 6,
+tied embeddings in the checkpoint). Code: `etchwise/transformer/`. Reproduce:
+`etchwise transformer --model models/stories260K.pt --out build/stories260k` (about 21 min: compile 2, quality 6,
 sim 1, Yosys 7).
 
 ## 1. Pipeline
@@ -188,7 +188,7 @@ Storage is counted separately.
 
 ## 9. Generalized core (any Llama-style config), shared-multiplier vector unit, stories15M
 
-Sections 1-8 describe the first, stories260K-only core.  This section describes what changed in `opentalas/transformer/`
+Sections 1-8 describe the first, stories260K-only core.  This section describes what changed in `etchwise/transformer/`
 (commits "Generalize ot_core ..." and "Transformer flow: stories15M-ready options ...") and the results.  The
 section-2 fixed-point spec still holds; where a width or constant depended on the model it is now derived (below).
 
@@ -277,7 +277,7 @@ cycle count exactly.  The vector unit is now 51% of the logic (NMUL=1); the matv
 
 ### 9.4 stories15M (dim 288, 6 layers, 6 heads, head_dim 48, vocab 32000, hidden 768, Llama-2 tokenizer)
 
-Run on CPU: `opentalas transformer --model stories15M.pt --tok tokenizer.model --data TinyStoriesV2-GPT4-valid.txt --out ...
+Run on CPU: `etchwise transformer --model stories15M.pt --tok tokenizer.model --data TinyStoriesV2-GPT4-valid.txt --out ...
 --lanes 16`, default alpha 0.55, rot 64.  288 is not a multiple of 64, so attention / FFN / head inputs are padded to 320
 (+11% matvec cycles and weights; `--rot 32` would avoid it).
 
@@ -309,7 +309,7 @@ embedding table, not the logic, dominate the die.
 
 ### 9.5 SmolLM2-135M (stretch, golden model only)
 
-`opentalas transformer --model <HF dir> --data ... --res-bits 24 --t-bits 24 --n-cal 12 --held 6` loads a HuggingFace Llama
+`etchwise transformer --model <HF dir> --data ... --res-bits 24 --t-bits 24 --n-cal 12 --held 6` loads a HuggingFace Llama
 `safetensors` checkpoint (`model.py: load_hf_llama`; gate/up/down = w1/w3/w2, tied embeddings reused as the head, rope_theta
 100000, rotate-half RoPE converted by permuting wq / wk rows) and runs the same compile + golden evaluation.  No RTL was
 generated or simulated for it (flow stops after quality).  The loader's float model matches `transformers` to 4.7e-5 on

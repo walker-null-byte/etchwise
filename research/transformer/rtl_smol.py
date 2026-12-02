@@ -13,9 +13,9 @@ from pathlib import Path
 
 import numpy as np
 
-from opentalas.transformer import rtl, sim
-from opentalas.transformer.golden import GoldenCore
-from opentalas.transformer.model import load_tokenizer
+from etchwise.transformer import rtl, sim
+from etchwise.transformer.golden import GoldenCore
+from etchwise.transformer.model import load_tokenizer
 from research.transformer.attrib import variant_program
 
 

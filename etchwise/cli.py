@@ -1,4 +1,4 @@
-"""opentalas command line."""
+"""etchwise command line."""
 from __future__ import annotations
 import argparse
 import json
@@ -8,7 +8,7 @@ import numpy as np
 
 
 def compile_model(model, fmt, out, calib=None, F=16, n_vectors=256):
-    """Compile an MLP (opentalas.ir.MLP or path) to Verilog in `out`. Returns the HWModel."""
+    """Compile an MLP (etchwise.ir.MLP or path) to Verilog in `out`. Returns the HWModel."""
     from .frontend import load_model, load_calib
     from .golden import build_hw
     from .rtl import write_design
@@ -106,7 +106,7 @@ def cmd_transformer(a):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="opentalas", description="Compile NNs to hardwired-weight Verilog; estimate chip cost.")
+    p = argparse.ArgumentParser(prog="etchwise", description="Compile NNs to hardwired-weight Verilog; estimate chip cost.")
     sub = p.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("estimate", help="area/cost estimate for an HF-style config")
     e.add_argument("--config", required=True)

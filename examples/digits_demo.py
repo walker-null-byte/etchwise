@@ -1,4 +1,4 @@
-"""End-to-end OpenTalas demo on sklearn digits (8x8 images -> MLP 64-32-10)."""
+"""End-to-end Etchwise demo on sklearn digits (8x8 images -> MLP 64-32-10)."""
 from __future__ import annotations
 import json
 import sys
@@ -9,13 +9,13 @@ from sklearn.datasets import load_digits
 from sklearn.model_selection import train_test_split
 from sklearn.neural_network import MLPClassifier
 
-from opentalas.cli import compile_model
-from opentalas.formats import quantize
-from opentalas.frontend import from_sklearn
-from opentalas.golden import forward
-from opentalas.nodes import NODES
-from opentalas.sim import run_sim
-from opentalas.synth import synthesize, format_report
+from etchwise.cli import compile_model
+from etchwise.formats import quantize
+from etchwise.frontend import from_sklearn
+from etchwise.golden import forward
+from etchwise.nodes import NODES
+from etchwise.sim import run_sim
+from etchwise.synth import synthesize, format_report
 
 
 def main(out="build/digits") -> int:
@@ -29,11 +29,11 @@ def main(out="build/digits") -> int:
     deq = {f: [quantize(L.W, f).dequantize() for L in model.layers] for f in ("int4", "mxfp4", "nvfp4")}
     for f in ("int4", "mxfp4", "nvfp4"):
         rows[f"{f.upper()} dequantized float"] = acc(model.forward(Xte, deq[f]))
-    report = ["# OpenTalas digits demo", "",
+    report = ["# Etchwise digits demo", "",
               f"Model: sklearn MLPClassifier 64-32-10 ReLU; train {len(Xtr)} / test {len(Xte)} images.", ""]
     results = {}
     from concurrent.futures import ThreadPoolExecutor
-    from opentalas.golden import quantize_input
+    from etchwise.golden import quantize_input
     xqs, hws = {}, {}
     for f in ("mxfp4", "nvfp4"):
         hws[f] = compile_model(model, f, out / f, calib=Xtr, n_vectors=0)

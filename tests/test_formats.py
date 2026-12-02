@@ -1,5 +1,5 @@
 import numpy as np
-from opentalas.formats import (FP4_M, e2m1_encode, e4m3_round, e4m3_encode, e4m3_decode, quantize,
+from etchwise.formats import (FP4_M, e2m1_encode, e4m3_round, e4m3_encode, e4m3_decode, quantize,
                                quantize_mxfp4, quantize_nvfp4)
 
 

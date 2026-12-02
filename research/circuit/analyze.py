@@ -7,7 +7,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-from opentalas.arch import rom  # noqa: E402
+from etchwise.arch import rom  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 O = os.path.join(HERE, "out")

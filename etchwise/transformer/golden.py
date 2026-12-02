@@ -1,4 +1,4 @@
-"""Bit-exact integer model of the OpenTalas transformer core ("ot_core") for one decode step.
+"""Bit-exact integer model of the Etchwise transformer core ("ot_core") for one decode step.
 
 The core executes a microcode program (list of ops, see ``program.py``).  This module defines the exact integer
 semantics of every op (pure functions on numpy int64) and ``GoldenCore``, an interpreter that runs a program on the same

@@ -44,7 +44,7 @@ ESTIMATE: hand calculation, stated where used. No Monte Carlo mismatch. No tape-
 * **rom.py:** new measured corners `sky130_1l` / `sky130_2l` (h_cpp=1.5, t_over=1, L=1/2) and a `SKY130_MEASURED`
   table. The existing corners are unchanged. Per bit with periphery, `sky130_2l` gives binary 3.75 GU, b=2 2.88,
   b=3 3.23, b=4 4.39 (1.30x / 1.16x / 0.85x vs binary). Central gives 1.45x / 1.42x. The new corners are selectable
-  with `opentalas estimate --arch stream-rom --corner sky130_1l|sky130_2l`, **as optimistic sensitivities only**: under
+  with `etchwise estimate --arch stream-rom --corner sky130_1l|sky130_2l`, **as optimistic sensitivities only**: under
   them the Taalas HC1 configuration is predicted at ~497 mm2 against the real ~815 mm2 (`central` is the primary corner).
 
 ## 2. Cell topology (all variants)
@@ -229,7 +229,7 @@ The checker's negative control (T=0.45 ns) fails as it should.
 
 Llama-3.1-8B at N6, 2.78 bpw ECSQ (3/6-mix quality, block linears) with the **8-bit embedding / LM head of the quality study**
 (3.46 bpw all-in), 150 tok/s, int8 KV in LPDDR at 4K context, max die 858 mm2, 100k units, unit cost with mask NRE
-(`opentalas estimate --arch stream-rom`, regenerated 2026-11-26 after the review; the earlier table below it used a
+(`etchwise estimate --arch stream-rom`, regenerated 2026-11-26 after the review; the earlier table below it used a
 2.78-bit embedding and gave central 433 mm2 / $261, one-hot b=2 303 mm2 / $210 and sky130_2l 223 / 175 / 194 mm2):
 
 | corner | binary | one-hot b=2 | one-hot b=3 |

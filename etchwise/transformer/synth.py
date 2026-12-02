@@ -1,5 +1,5 @@
 """Yosys synthesis of ot_core with ROM/RAM modules as blackboxes; transistor counts per block (same cell table as
-opentalas/synth.py) and separate storage-bit accounting."""
+etchwise/synth.py) and separate storage-bit accounting."""
 from __future__ import annotations
 
 import json

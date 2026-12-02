@@ -1,4 +1,4 @@
-"""stories260K on OpenTalas: compile to an ECSQ hardwired-weight chip design, check the integer golden model against
+"""stories260K on Etchwise: compile to an ECSQ hardwired-weight chip design, check the integer golden model against
 float, simulate the generated RTL bit-exactly, synthesise the logic.
 
     python examples/stories260k_demo.py [--out build/stories260k] [--quick]
@@ -24,8 +24,8 @@ def main(argv=None):
         print(f"{a.model} not found: download karpathy/tinyllamas stories260K/stories260K.pt and tok512.model into models/",
               file=sys.stderr)
         return 2
-    from opentalas.transformer.flow import run_flow
-    from opentalas.transformer.model import load_tokenizer
+    from etchwise.transformer.flow import run_flow
+    from etchwise.transformer.model import load_tokenizer
     c, summary = run_flow(a.model, a.out, lanes=a.lanes, alpha=a.alpha, steps=34 if a.quick else 64,
                           do_synth=not a.quick, n_held=10 if a.quick else 40)
     print("\nGreedy sample from the integer model (== RTL):")

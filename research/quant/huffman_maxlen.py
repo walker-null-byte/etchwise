@@ -12,7 +12,7 @@ import numpy as np
 from safetensors import safe_open
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from opentalas.ecsq import RandomizedHadamard, ecsq_rtn, entropy_bits, huffman_code_lengths, row_steps  # noqa: E402
+from etchwise.ecsq import RandomizedHadamard, ecsq_rtn, entropy_bits, huffman_code_lengths, row_steps  # noqa: E402
 
 f = safe_open(glob.glob(str(Path.home() / ".cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B/snapshots/*/"
                                          "model.safetensors"))[0], "pt")

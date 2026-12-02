@@ -8,5 +8,5 @@ tectonic -X compile main.tex --keep-intermediates --outdir "$out" >/dev/null 2>&
 sed -E -e '/^[[:space:]]*%/d' -e 's/([^\\])%.*$/\1/' main.tex > "$out/src/main.tex"
 cp "$out/main.bbl" "$out/src/main.bbl"
 (cd "$out/src" && tectonic -X compile main.tex >/dev/null 2>&1 && rm -f main.pdf)
-tar -C "$out/src" -czf "$out/opentalas-arxiv.tar.gz" main.tex main.bbl
-echo "upload: $(realpath "$out/opentalas-arxiv.tar.gz")"; echo "pdf for checking: $(realpath "$out/main.pdf")"
+tar -C "$out/src" -czf "$out/etchwise-arxiv.tar.gz" main.tex main.bbl
+echo "upload: $(realpath "$out/etchwise-arxiv.tar.gz")"; echo "pdf for checking: $(realpath "$out/main.pdf")"

@@ -5,9 +5,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from opentalas.arch import lanes
-from opentalas.transformer import rtl, sim
-from opentalas.transformer.golden import GoldenCore
+from etchwise.arch import lanes
+from etchwise.transformer import rtl, sim
+from etchwise.transformer.golden import GoldenCore
 
 MODEL = Path(__file__).resolve().parent.parent / "models" / "stories260K.pt"
 needs_model = pytest.mark.skipif(not MODEL.exists(), reason="models/stories260K.pt not downloaded")
@@ -15,7 +15,7 @@ needs_model = pytest.mark.skipif(not MODEL.exists(), reason="models/stories260K.
 
 @pytest.fixture(scope="module")
 def compiled(tmp_path_factory):
-    from opentalas.transformer.compiler import compile_model
+    from etchwise.transformer.compiler import compile_model
     cache = Path(__file__).resolve().parent.parent / "build" / "tf_test_calib.pkl"
     # small calibration set keeps the default test run short; quality is not asserted here
     return compile_model(MODEL, alpha=0.55, ctx=64, cache=cache, n_cal=40, n_shift_cal=2, verbose=False)

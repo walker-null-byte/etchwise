@@ -1,6 +1,6 @@
 """Error attribution of the integer golden model (= ot_core RTL) against float + ECSQ.
 
-Uses ``opentalas.transformer.batch.BatchCore``: every integer approximation of the core is a mechanism that can be
+Uses ``etchwise.transformer.batch.BatchCore``: every integer approximation of the core is a mechanism that can be
 switched to its ideal (real-arithmetic) version; with all mechanisms ideal the core is float + ECSQ.
 
   python research/transformer/attrib.py --model build/smollm2 --out build/attr_smol --res-bits 24 --t-bits 24 \
@@ -20,9 +20,9 @@ from pathlib import Path
 
 import numpy as np
 
-from opentalas.transformer.batch import BatchCore, MECHS, KINDS, perplexity
-from opentalas.transformer.compiler import compile_model, load_data, default_paths
-from opentalas.transformer.model import FloatModel, load_checkpoint, load_hf_llama
+from etchwise.transformer.batch import BatchCore, MECHS, KINDS, perplexity
+from etchwise.transformer.compiler import compile_model, load_data, default_paths
+from etchwise.transformer.model import FloatModel, load_checkpoint, load_hf_llama
 
 
 def load_weights(model):
@@ -54,8 +54,8 @@ def compile_opts(a):
 def variant_program(a, base, log=print):
     """Rebuild the program of the quantised model ``base.qm`` with the hardware options of this run (cheap: scales and
     the QUANT shift calibration only; the ECSQ weights are reused)."""
-    from opentalas.transformer.compiler import program_from, scales_for
-    from opentalas.transformer.program import Layout
+    from etchwise.transformer.compiler import program_from, scales_for
+    from etchwise.transformer.program import Layout
     t0 = time.time()
     d = load_data(a.model, n_cal=a.n_shift_cal, n_held=0, tok=a.tok, data=a.data)
     hw = hw_of(a)

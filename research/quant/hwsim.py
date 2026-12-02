@@ -5,7 +5,7 @@
   (codes in [-127, 127]) and multiplied with the stored Q(W R).  In fake quant this is
   ``x -> Q8(x R) R^T`` followed by the unchanged module (whose weight is Q(W R) R^T).  Scale modes:
     - ``static``  per-tensor power-of-two scale, one per input site, chosen like the RTL compiler
-                  (``opentalas/transformer/compiler.calibrate_shifts``): 2^ceil(log2(max|x R| * 1.15 / 127)) over the
+                  (``etchwise/transformer/compiler.calibrate_shifts``): 2^ceil(log2(max|x R| * 1.15 / 127)) over the
                   calibration tokens, i.e. no clipping;
     - ``mse``     per-tensor power-of-two scale that minimizes the calibration MSE (saturating clip allowed);
     - ``dyn``     per-token dynamic power-of-two scale 2^ceil(log2(max_token|x R| / 127)) (a max-reduction + shift);
@@ -14,7 +14,7 @@
   A mode string may override single sites: ``static;down_in=dyn;head=none`` (sites: attn_in, o_in, mlp_in,
   down_in, head).
 * **KV8** (``kv=True``): K (after RoPE) and V per kv head and Q per layer quantized to int8 with static real scales
-  120 / (max * 1.1), the rule of ``opentalas/transformer/program.derive_scales`` (scales fold into multipliers there).
+  120 / (max * 1.1), the rule of ``etchwise/transformer/program.derive_scales`` (scales fold into multipliers there).
   Softmax, the residual stream and norms stay in floating point (not modeled).
   ``kv="mse"``: per-head scales c * max / 120 with c in [0.3, 1] chosen to minimize the calibration MSE (clipping
   allowed); ``kv="noq"``: max rule for K and V only, Q stays bf16; ``kv="ch"``: K scale per channel, shared by the
@@ -50,7 +50,7 @@ def _get(mod, name):
 
 
 class Rot:
-    """Torch-side randomized block Hadamard (same R as opentalas.ecsq.RandomizedHadamard), cached on the device."""
+    """Torch-side randomized block Hadamard (same R as etchwise.ecsq.RandomizedHadamard), cached on the device."""
 
     def __init__(self, rh, dev):
         self.n, self.b = rh.n, rh.block

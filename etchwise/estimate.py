@@ -9,7 +9,7 @@ from .nodes import NODES, RETICLE_MM2, WAFER_DIAMETER_MM, SRAM_ARRAY_OVERHEAD
 from .chiplet import partition, interdie_bandwidth
 
 TAALAS_TR_PER_PARAM_4B = 53e9 / 8.03e9   # ~6.6 transistors per ~4-bit parameter (HC1 / Llama 3.1 8B)
-# Measured by `opentalas demo` on the unrolled digits MLP (tr per weight, incl. zero weights); see README.
+# Measured by `etchwise demo` on the unrolled digits MLP (tr per weight, incl. zero weights); see README.
 MEASURED_FALLBACK = {"mxfp4": None, "nvfp4": None}
 
 
@@ -50,7 +50,7 @@ def resolve_tpp(tpp, bits, fmt=None, build_root="build"):
         cands = sorted(Path(build_root).glob(f"**/{fmt}/synth.json")) if fmt else []
         if cands:
             return json.loads(cands[-1].read_text())["tr_per_param"]
-        raise RuntimeError("no measured synth.json found; run `opentalas demo` first or pass a number")
+        raise RuntimeError("no measured synth.json found; run `etchwise demo` first or pass a number")
     return float(tpp)
 
 
@@ -156,5 +156,5 @@ def format_table(rows, spec, fmt, ctx, volume, max_die) -> str:
             f"{r['package_usd']:,.0f}", f"{r['nre_usd'] / 1e6:.1f}", f"{r['unit_usd']:,.0f}",
             f"{r['power_w']:.1f}"]))
     lines.append("  ! = at least one layer exceeds a die and is tensor-sliced across dies. "
-                 "*switching-energy lower bound (no leakage, clock, SRAM, IO) at --tps; scales linearly. Rough estimates; see opentalas/nodes.py.")
+                 "*switching-energy lower bound (no leakage, clock, SRAM, IO) at --tps; scales linearly. Rough estimates; see etchwise/nodes.py.")
     return "\n".join(lines)

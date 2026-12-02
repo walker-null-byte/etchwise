@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C  # noqa: E402
 import run as R  # noqa: E402
-from opentalas.ecsq import RandomizedHadamard, affine_params, affine_quant, hessian_weighted_error  # noqa: E402
+from etchwise.ecsq import RandomizedHadamard, affine_params, affine_quant, hessian_weighted_error  # noqa: E402
 
 KEY = "qwen2.5-1.5b"
 C.MODELS.update({"qwen2.5-1.5b": "Qwen/Qwen2.5-1.5B", "qwen2.5-7b": "Qwen/Qwen2.5-7B",

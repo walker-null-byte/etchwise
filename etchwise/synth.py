@@ -39,7 +39,7 @@ def run_yosys(script: str, cwd=None, timeout=3000):
     return r
 
 
-def synthesize(build_dir, top="opentalas_top") -> dict:
+def synthesize(build_dir, top="etchwise_top") -> dict:
     b = Path(build_dir)
     stats = (b / "synth_stat.json").resolve()
     script = (f"read_verilog design.v; synth -flatten -top {top}; "
