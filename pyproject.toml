@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Compile small neural networks into hardwired-weight Verilog and estimate chip cost for LLM-scale models"
 readme = "README.md"
 requires-python = ">=3.10"
+license = {file = "LICENSE"}
+authors = [{name = "Dilnawaz Hossain Asrafi", email = "dilnawazhossain@gmail.com"}]
 dependencies = ["numpy"]
 
 [project.optional-dependencies]

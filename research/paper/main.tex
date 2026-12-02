@@ -1,4 +1,4 @@
-% OpenTalas preprint draft. DO NOT POST before the provisional patent decision (see README.md).
+% OpenTalas preprint. Copyright (c) 2026 Dilnawaz Hossain Asrafi.
 % Numbers come from research/{quant,hw,transformer,circuit}/REPORT.md after the independent review
 % (research/review/REVIEW.md). \todo{} marks results still being produced.
 \documentclass[10pt]{article}
@@ -7,7 +7,7 @@
 \usetikzlibrary{positioning,arrows.meta,fit}
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 \newcommand{\bpw}{\,b/w}
-\newcommand{\codeurl}{https://github.com/REPLACE-BEFORE-POSTING/opentalas} % the one line to set once the repository is public
+\newcommand{\codeurl}{https://github.com/walker-null-byte/opentalas} % public repository
 
 \title{Entropy-Coded Weight Streams for Hardwired-Weight LLM Chips:\\
 An Open Compiler, a Measured Rate Saving, and a ROM-Cell Limit}
@@ -252,8 +252,9 @@ decoder. With rotation and GPTQ on the same grid, per-tensor Huffman-coded scala
 bits against the best fixed-rate scalar formats at equal quality, robustly across models and seeds, and lets the
 embedding/LM head shrink to about 3 bits, giving about 3.2 bits per parameter all-in at the quality of a rotated
 3/6-bit mix. Fixed-rate vector codebooks recover most of the gain on some models, so the case for entropy coding rests on
-robustness and a codebook-free decoder rather than on rate alone. The compiler, the quantization experiments, the area/cost/power models and the SKY130 cell layouts are released under the
-Apache-2.0 license at \url{\codeurl}. Next steps are 8B evaluation, trellis-codebook baselines,
+robustness and a codebook-free decoder rather than on rate alone. The compiler, the quantization experiments, the area/cost/power models and the SKY130 cell layouts are available at
+\url{\codeurl} under the PolyForm Noncommercial License 1.0.0 (free for research and other non-commercial use;
+commercial licenses from the author). Next steps are 8B evaluation, trellis-codebook baselines,
 standard-cell implementation of the lane, and a test chip.
 
 \bibliographystyle{plain}

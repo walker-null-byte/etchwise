@@ -139,3 +139,14 @@ Results and limitations: `research/transformer/REPORT.md`.
 3. Real standard-cell flow (OpenROAD + PDK), timing, power.
 4. Metal-only weight customisation (few mask layers) in the NRE model and floorplan.
 5. Quantisation-aware calibration/fine-tuning against the exact hardware arithmetic.
+
+## License
+
+Copyright (c) 2026 Dilnawaz Hossain Asrafi.
+
+This repository (code, reports, layouts and paper sources) is licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE). It is free for personal use, research, education, and use by
+non-profit and government organisations. **Any commercial use needs a separate written license from the author**:
+contact dilnawazhossain@gmail.com.
+
+If you use this work in research, please cite the paper (`research/paper/`).
